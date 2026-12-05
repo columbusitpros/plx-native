@@ -1,7 +1,28 @@
 {
  "flaky": [],
- "generated": "2026-12-05T04:22:38Z",
+ "generated": "2026-12-05T04:28:59Z",
  "metrics": [
+  {
+   "change30_pct": null,
+   "change7_pct": 54.1,
+   "d30": null,
+   "delta30": null,
+   "delta7": 85.0,
+   "group": "ci",
+   "id": "ci|host python/shell/C gates",
+   "kind": "job",
+   "label": "CI: host python/shell/C gates",
+   "n_now": 7,
+   "n_prev": 96,
+   "now": 242,
+   "prev7": 157.0,
+   "shown": true,
+   "state": "worse",
+   "state30": "new",
+   "threshold_abs": 20.0,
+   "threshold_pct": 20.0,
+   "unit": "s"
+  },
   {
    "change30_pct": null,
    "change7_pct": -23.1,
@@ -21,6 +42,69 @@
    "state30": "new",
    "threshold_abs": 60.0,
    "threshold_pct": 15.0,
+   "unit": "s"
+  },
+  {
+   "change30_pct": null,
+   "change7_pct": -6.9,
+   "d30": null,
+   "delta30": null,
+   "delta7": -151,
+   "group": "ci",
+   "id": "minutes",
+   "kind": "cost",
+   "label": "Runner time per push",
+   "n_now": 7,
+   "n_prev": 83,
+   "now": 2029,
+   "prev7": 2180,
+   "shown": true,
+   "state": "flat",
+   "state30": "new",
+   "threshold_abs": 240.0,
+   "threshold_pct": 15.0,
+   "unit": "s"
+  },
+  {
+   "change30_pct": null,
+   "change7_pct": -20.4,
+   "d30": null,
+   "delta30": null,
+   "delta7": -81.5,
+   "group": "ci",
+   "id": "ci|host unit tests (default features)",
+   "kind": "job",
+   "label": "CI: host unit tests (default features)",
+   "n_now": 7,
+   "n_prev": 96,
+   "now": 318,
+   "prev7": 399.5,
+   "shown": true,
+   "state": "better",
+   "state30": "new",
+   "threshold_abs": 20.0,
+   "threshold_pct": 20.0,
+   "unit": "s"
+  },
+  {
+   "change30_pct": null,
+   "change7_pct": -1.1,
+   "d30": null,
+   "delta30": null,
+   "delta7": -3.5,
+   "group": "ci",
+   "id": "ci|armv7 cross-build and artifact assertions",
+   "kind": "job",
+   "label": "CI: armv7 cross-build and artifact assertions",
+   "n_now": 7,
+   "n_prev": 26,
+   "now": 307,
+   "prev7": 310.5,
+   "shown": true,
+   "state": "flat",
+   "state30": "new",
+   "threshold_abs": 20.0,
+   "threshold_pct": 20.0,
    "unit": "s"
   },
   {
@@ -46,6 +130,27 @@
   },
   {
    "change30_pct": null,
+   "change7_pct": -34.9,
+   "d30": null,
+   "delta30": null,
+   "delta7": -134.5,
+   "group": "ci",
+   "id": "ci|host unit tests (hostsim)",
+   "kind": "job",
+   "label": "CI: host unit tests (hostsim)",
+   "n_now": 7,
+   "n_prev": 96,
+   "now": 251,
+   "prev7": 385.5,
+   "shown": true,
+   "state": "better",
+   "state30": "new",
+   "threshold_abs": 20.0,
+   "threshold_pct": 20.0,
+   "unit": "s"
+  },
+  {
+   "change30_pct": null,
    "change7_pct": 2.7,
    "d30": null,
    "delta30": null,
@@ -62,6 +167,48 @@
    "state": "flat",
    "state30": "new",
    "threshold_abs": 30.0,
+   "threshold_pct": 20.0,
+   "unit": "s"
+  },
+  {
+   "change30_pct": null,
+   "change7_pct": 15.0,
+   "d30": null,
+   "delta30": null,
+   "delta7": 24.0,
+   "group": "ci",
+   "id": "ci|host harness tests",
+   "kind": "job",
+   "label": "CI: host harness tests",
+   "n_now": 7,
+   "n_prev": 96,
+   "now": 184,
+   "prev7": 160.0,
+   "shown": true,
+   "state": "flat",
+   "state30": "new",
+   "threshold_abs": 20.0,
+   "threshold_pct": 20.0,
+   "unit": "s"
+  },
+  {
+   "change30_pct": null,
+   "change7_pct": -13.4,
+   "d30": null,
+   "delta30": null,
+   "delta7": -25.0,
+   "group": "ci",
+   "id": "ci|host lint + type-checks",
+   "kind": "job",
+   "label": "CI: host lint + type-checks",
+   "n_now": 7,
+   "n_prev": 96,
+   "now": 161,
+   "prev7": 186.0,
+   "shown": true,
+   "state": "flat",
+   "state30": "new",
+   "threshold_abs": 20.0,
    "threshold_pct": 20.0,
    "unit": "s"
   },
@@ -106,11 +253,148 @@
    "threshold_abs": 30.0,
    "threshold_pct": 20.0,
    "unit": "s"
+  },
+  {
+   "change30_pct": null,
+   "change7_pct": 0.0,
+   "d30": null,
+   "delta30": null,
+   "delta7": 0.0,
+   "group": "ci",
+   "id": "ci|which gates apply",
+   "kind": "job",
+   "label": "CI: which gates apply",
+   "n_now": 7,
+   "n_prev": 26,
+   "now": 5,
+   "prev7": 5.0,
+   "shown": false,
+   "state": "flat",
+   "state30": "new",
+   "threshold_abs": 20.0,
+   "threshold_pct": 20.0,
+   "unit": "s"
+  },
+  {
+   "change30_pct": null,
+   "change7_pct": -99.1,
+   "d30": null,
+   "delta30": null,
+   "delta7": -318.0,
+   "group": "ci",
+   "id": "ci|cross-build (armv7) + artifact assertions",
+   "kind": "job",
+   "label": "CI: cross-build (armv7) + artifact assertions",
+   "n_now": 7,
+   "n_prev": 96,
+   "now": 3,
+   "prev7": 321.0,
+   "shown": false,
+   "state": "better",
+   "state30": "new",
+   "threshold_abs": 20.0,
+   "threshold_pct": 20.0,
+   "unit": "s"
+  },
+  {
+   "change30_pct": null,
+   "change7_pct": 0.0,
+   "d30": null,
+   "delta30": null,
+   "delta7": 0.0,
+   "group": "ci",
+   "id": "ci|host checks (NOT a device gate)",
+   "kind": "job",
+   "label": "CI: host checks (NOT a device gate)",
+   "n_now": 7,
+   "n_prev": 96,
+   "now": 3,
+   "prev7": 3.0,
+   "shown": false,
+   "state": "flat",
+   "state30": "new",
+   "threshold_abs": 20.0,
+   "threshold_pct": 20.0,
+   "unit": "s"
   }
  ],
- "regressions": [],
+ "regressions": [
+  {
+   "change_pct": 54.1,
+   "commits": [
+    {
+     "pr": 845,
+     "sha": "d16d986dd",
+     "title": "make: test-hostsim and check-nodef, managed in-checkout target dirs"
+    },
+    {
+     "pr": 847,
+     "sha": "a89d54273",
+     "title": "glass: the ambient wash is applied at composite, so an easing wash no longer re-sources live glass"
+    },
+    {
+     "pr": 852,
+     "sha": "bd16fa5dc",
+     "title": "site: say plainly that the LG Content Store listing isn't available"
+    },
+    {
+     "pr": 850,
+     "sha": "f8a6883cf",
+     "title": "Dependencies: sentry-native -> 0.17.4"
+    },
+    {
+     "pr": 849,
+     "sha": "cc0ecc51e",
+     "title": "Disk budget 3/6: the preflight makes room at every build entry"
+    },
+    {
+     "pr": 843,
+     "sha": "a397e151a",
+     "title": "Library: Collections redesign (header row, Collections and Recommended pages, Under posters, scroll chrome)"
+    },
+    {
+     "pr": 854,
+     "sha": "1a91d21c2",
+     "title": "Cards and captions: late art dissolves once per frame across glass walks; gliding captions fade at both edges"
+    },
+    {
+     "pr": 855,
+     "sha": "366dfe93c",
+     "title": "Frame dump: slow pages film their loading frames; fps:library-switch stops flipping on its own cycle's phase"
+    },
+    {
+     "pr": 856,
+     "sha": "dc08c3614",
+     "title": "Collection: closing a menu over the page no longer blanks every poster"
+    },
+    {
+     "pr": 1612,
+     "sha": "c4e162e87",
+     "title": "tools(tv-session): reach the audio service this firmware has, and hold the TTY luna needs"
+    }
+   ],
+   "from": 157.0,
+   "id": "ci|host python/shell/C gates",
+   "label": "CI: host python/shell/C gates",
+   "since": "2026-10-19",
+   "threshold_pct": 20.0,
+   "to": 242
+  }
+ ],
  "schema": 2,
  "slowest_ci": [
+  {
+   "group": "ci",
+   "id": "ci|host unit tests (default features)",
+   "label": "CI: host unit tests (default features)",
+   "now": 318
+  },
+  {
+   "group": "ci",
+   "id": "ci|armv7 cross-build and artifact assertions",
+   "label": "CI: armv7 cross-build and artifact assertions",
+   "now": 307
+  },
   {
    "group": "ci",
    "id": "sim|Linux simulator build + launch",
@@ -119,21 +403,15 @@
   },
   {
    "group": "ci",
-   "id": "sim|macOS simulator build + launch",
-   "label": "Simulator CI: macOS simulator build + launch",
-   "now": 193
+   "id": "ci|host unit tests (hostsim)",
+   "label": "CI: host unit tests (hostsim)",
+   "now": 251
   },
   {
    "group": "ci",
-   "id": "sim|macOS tests against bundled FFmpeg and ASS",
-   "label": "Simulator CI: macOS tests against bundled FFmpeg and ASS",
-   "now": 150
-  },
-  {
-   "group": "ci",
-   "id": "sim|Windows launcher syntax",
-   "label": "Simulator CI: Windows launcher syntax",
-   "now": 20
+   "id": "ci|host python/shell/C gates",
+   "label": "CI: host python/shell/C gates",
+   "now": 242
   }
  ],
  "slowest_local": [],
