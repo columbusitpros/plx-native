@@ -7,9 +7,12 @@
 //! ([`ToastInput::admin`]) and the entry's server is one this account OWNS. Anything else is
 //! dropped on arrival, and a server that stops qualifying forgets what it held.
 //!
-//! **An item is ready when its timeline entry finished** (state 5 with no `metadataState` and no
-//! `mediaState`), and that frame repeats (three times for one episode), so an `itemID` is counted
-//! once. Movies and episodes are announced; a show's own frame is not, its episodes are. With a
+//! **An item is new when the server said so, and ready when its entry finished.** A NEW item opens
+//! with a state-0 "created" frame (`LibraryState::Added`, with its `parentItemID` and `rootItemID`);
+//! a refresh of one the library held sends none, and its finished frame is the same as an add's. So
+//! a finished frame (state 5 with no `metadataState` and no `mediaState`) counts only for an
+//! `itemID` whose added frame this run saw, and that frame repeats (three times for one episode), so
+//! an `itemID` is counted once. Movies and episodes are announced; a show's own frame is not, its episodes are. With a
 //! Plex Pass ([`ToastInput::pass`]) the item also waits for the server to finish detecting its
 //! credits (an `ended` credits activity whose `subtitle` is the item's title, the only join the
 //! feed offers) and, for an episode, for the intros batch on that server to end, at most
@@ -20,16 +23,17 @@
 //! **Grouping and cool-down.** A server's ready items form one toast once its feed has brought no
 //! new item for [`COOL_DOWN_US`], so items added close together are one toast and a toast never
 //! follows another sooner than [`COOL_DOWN_US`] (across servers too). A feed that never goes quiet
-//! that long announces nothing until it does.
+//! that long is announced anyway [`MAX_BATCH_US`] after its first waiting item.
 //!
 //! **A moved file is not new.** The server re-matches an existing file by deleting its item and
 //! creating another under a new `itemID` a few seconds later (`docs/pms-api.md` §9). A created
 //! entry whose title a delete named within [`MOVE_WINDOW_US`] is dropped. The title is all the two
 //! share; a different file that deletes and re-adds the same title within that window is missed.
 //!
-//! **A finished entry is also what a metadata refresh sends**, which the captures cannot tell
-//! from an add. The ids this run has announced or dropped are kept ([`MAX_SEEN`]) so a refresh
-//! after one is quiet; the first refresh of an item after the app starts is not.
+//! The ids this run has announced or dropped are kept ([`MAX_SEEN`]), and the ids it saw added
+//! ([`MAX_TRACKED`]); an item added before the app started, or whose added frame was evicted, is
+//! not announced. A movie's added frame has not been captured, only a show's and an episode's;
+//! a movie is treated alike.
 //!
 //! **The step emits, it never starts.** The toast's text and poster come from the server: a
 //! released batch becomes one [`StoreJob::LibraryToast`] reading the first [`LOOKUP`] items
@@ -51,6 +55,9 @@ use std::sync::Arc;
 /// How long a server's feed must bring no new item before its batch is announced, and the least
 /// spacing between two toasts: 30 s.
 pub const COOL_DOWN_US: u64 = 30_000_000;
+
+/// The longest a server's batch waits for its feed to go quiet, counted from its first item: 2 min.
+pub const MAX_BATCH_US: u64 = 120_000_000;
 
 /// The longest an item waits for the server to finish detecting its intros and credits: 5 min.
 pub const DETECTION_WAIT_US: u64 = 300_000_000;
@@ -91,6 +98,17 @@ pub struct Toast {
     /// The first [`LOOKUP`] items the server could read, in arrival order. An episode's `thumb` is
     /// its show's poster (`parse_item`).
     pub items: Vec<PmsMovie>,
+    /// The batch's items counted by the season and show their added frames named, in first-seen
+    /// order: what a per-show grouping reads. An item past [`MAX_PENDING`] is in `total` only.
+    pub groups: Vec<ToastGroup>,
+}
+
+/// How many items of a batch share one `(parentItemID, rootItemID)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToastGroup {
+    pub parent_id: Option<String>,
+    pub root_id: Option<String>,
+    pub count: usize,
 }
 
 /// A finished item waiting for its toast.
@@ -98,6 +116,9 @@ struct Waiting {
     id: String,
     kind: LibraryKind,
     title: String,
+    /// The season and show the item's added frame named.
+    parent_id: Option<String>,
+    root_id: Option<String>,
     arrived_us: u64,
 }
 
@@ -107,7 +128,10 @@ struct Server {
     batch: Vec<Waiting>,
     /// Items past [`MAX_PENDING`], counted and not kept.
     overflow: usize,
+    first_arrival_us: u64,
     last_arrival_us: u64,
+    /// Items whose added frame was seen, with the parent and root it named.
+    added: Vec<(String, Option<String>, Option<String>)>,
     seen: Vec<String>,
     /// `(title, when)` of deleted items.
     gone: Vec<(String, u64)>,
@@ -119,7 +143,7 @@ struct Server {
 
 impl Server {
     fn new(sid: ServerId) -> Self {
-        Self { sid, batch: Vec::new(), overflow: 0, last_arrival_us: 0, seen: Vec::new(), gone: Vec::new(),
+        Self { sid, batch: Vec::new(), overflow: 0, first_arrival_us: 0, last_arrival_us: 0, added: Vec::new(), seen: Vec::new(), gone: Vec::new(),
             intros: Vec::new(), credits: Vec::new() }
     }
 
@@ -134,18 +158,29 @@ impl Server {
                     push_bounded(&mut self.gone, (e.title, now));
                 }
             }
+            LibraryState::Added => {
+                if !self.added.iter().any(|(id, ..)| *id == e.item_id) {
+                    push_bounded(&mut self.added, (e.item_id, e.parent_id, e.root_id));
+                }
+            }
             LibraryState::Created => {
                 if self.seen.contains(&e.item_id) {
                     return;
                 }
+                let Some((_, parent_id, root_id)) = self.added.iter().find(|(id, ..)| *id == e.item_id).cloned() else {
+                    return;
+                };
                 push_bounded_to(&mut self.seen, e.item_id.clone(), MAX_SEEN);
                 if let Some(at) = self.gone.iter().position(|(t, when)| *t == e.title && now - when < MOVE_WINDOW_US) {
                     self.gone.remove(at);
                     return;
                 }
+                if self.batch.is_empty() {
+                    self.first_arrival_us = now;
+                }
                 self.last_arrival_us = now;
                 if self.batch.len() < MAX_PENDING {
-                    self.batch.push(Waiting { id: e.item_id, kind: e.kind, title: e.title, arrived_us: now });
+                    self.batch.push(Waiting { id: e.item_id, kind: e.kind, title: e.title, parent_id, root_id, arrived_us: now });
                 } else {
                     self.overflow += 1;
                 }
@@ -174,11 +209,11 @@ impl Server {
         self.credits.contains(&w.title) && !intros_running
     }
 
-    /// Is the batch to be announced at `now`: something is in it, the feed has been quiet and, with
-    /// a Pass, detection is over for every item?
+    /// Is the batch to be announced at `now`: something is in it, the feed has been quiet or the
+    /// first item has waited [`MAX_BATCH_US`] and, with a Pass, detection is over for every item?
     fn due(&self, now: u64, pass: bool) -> bool {
         !self.batch.is_empty()
-            && now - self.last_arrival_us >= COOL_DOWN_US
+            && (now - self.last_arrival_us >= COOL_DOWN_US || now - self.first_arrival_us >= MAX_BATCH_US)
             && (!pass || self.batch.iter().all(|w| self.detected(w, now)))
     }
 }
@@ -199,6 +234,7 @@ struct Flight {
     gen: u32,
     sid: ServerId,
     total: usize,
+    groups: Vec<ToastGroup>,
 }
 
 pub struct LibraryToastStore {
@@ -284,11 +320,11 @@ impl LibraryToastStore {
             return false;
         }
         let Some(mail) = mail.filter(|m| m.gen == gen) else { return false };
-        let Flight { sid, total, .. } = self.flight.take().expect("a flight was just read");
+        let Flight { sid, total, groups, .. } = self.flight.take().expect("a flight was just read");
         if mail.items.is_empty() {
             return false;
         }
-        self.ready = Some(Toast { sid, total, items: mail.items });
+        self.ready = Some(Toast { sid, total, items: mail.items, groups });
         true
     }
 
@@ -306,11 +342,18 @@ impl LibraryToastStore {
         let (sid, key) = (server.sid, input.keys.key(server.sid).expect("filtered above"));
         let total = server.batch.len() + std::mem::take(&mut server.overflow);
         let ids: Vec<String> = server.batch.iter().take(LOOKUP).map(|w| w.id.clone()).collect();
+        let mut groups: Vec<ToastGroup> = Vec::new();
+        for w in &server.batch {
+            match groups.iter_mut().find(|g| g.parent_id == w.parent_id && g.root_id == w.root_id) {
+                Some(g) => g.count += 1,
+                None => groups.push(ToastGroup { parent_id: w.parent_id.clone(), root_id: w.root_id.clone(), count: 1 }),
+            }
+        }
         server.batch.clear();
         self.next_gen = self.next_gen.checked_add(1).expect("toast generations exhausted");
         let gen = self.next_gen;
         self.adapter.fetch.claim(gen);
-        self.flight = Some(Flight { gen, sid, total });
+        self.flight = Some(Flight { gen, sid, total, groups });
         self.last_toast_us = Some(now);
         self.jobs.push(StoreJob::LibraryToast(
             Job { addr: toast_addr(gen), req: LibraryToastReq { sid, key, ids } },

@@ -1703,9 +1703,10 @@ The sequence of one movie or show is `state` 5 + `metadataState` "processing", t
 **5 with no `metadataState`: the finished frame, the last of its sequence**. So state 5 opens AND closes a
 sequence (the first, before the item has metadata, is not "finished"). A season runs 2 ("matching"), 5, 3
 ("queued"), 3 ("processing"), 4 ("loading") and a final 5, with its episodes (5, 4, 4, 5 each)
-interleaved; a music track is two state-5 frames, the first with `mediaState` "analyzing". The sequence
-is the same whether the item is new or only refreshed (the captures cannot tell them apart), so a
-"create" is "the item finished processing". An episode (captured 2026-12-04, a scan of a new show) runs
+interleaved; a music track is two state-5 frames, the first with `mediaState` "analyzing". The finished frame is the same whether the item is new or only refreshed;
+the FIRST frame tells them apart: an add opens with state 0, a refresh (52 existing episodes
+re-scanned, captured 2026-12-04) runs 5 ("processing"), 4, 4 and a bare 5 with no state 0 at all. A
+show's state-0 frame was captured; a movie's was not and is assumed alike. An episode (captured 2026-12-04, a scan of a new show) runs
 state 0 and 1 (`metadataState` "created", then "processing"), with `mediaState` "analyzing" and
 "thumbnailing" frames between, then 4 ("loading") and a bare 5, and repeats loading frames and a bare 5 twice more: three
 bare state-5 frames for one add, so a consumer keys on `itemID`. The first bare 5 lands about 1 s after the
@@ -1716,8 +1717,11 @@ and added again under another a few seconds later. A movie's delete has NOT been
 
 The parser keeps an entry only when `itemID`, `type` and `state` are present (numbers as numbers or
 numeric strings), `type` is 1 or 2, the `identifier`, when present, is the library plugin's and
-`state` is 5 with neither `metadataState` nor `mediaState` (created) or 9 (deleted); every
-other frame is dropped. `type` is 1, 2 or 4 (a movie, a show, an episode). The entry keeps the frame's `title`, which
+`state` is 0 with `metadataState` "created" (added), 5 with neither `metadataState` nor `mediaState`
+(created) or 9 (deleted); every other frame is dropped. An added frame names no title (the captured
+one is empty; the title arrives on the next frame) and carries `parentItemID` and `rootItemID`, which
+the entry keeps. The notify store lists only created and deleted entries for the screens and hands
+the toast store the added ones too. `type` is 1, 2 or 4 (a movie, a show, an episode). The entry keeps the frame's `title`, which
 is the join to an episode's credits `activity` and the only sign that a delete and a later create are one moved file. The community `NotificationContainer`
 envelope with an array is still read. An `itemID` is the item's `ratingKey` on that server, not a guid. The
 fixtures (`rust-modules/plex/src/plex/notify/fixtures.rs`) are this shape with synthetic titles and ids.

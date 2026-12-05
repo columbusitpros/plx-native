@@ -566,6 +566,8 @@ fn library_changes_are_output_per_server_beside_the_plays() {
         state,
         section: None,
         title: String::new(),
+        parent_id: None,
+        root_id: None,
     };
     link.push(Notification::Library(vec![entry("7", LibraryState::Created)]));
     link.push(Notification::Library(vec![entry("8", LibraryState::Deleted)]));
@@ -583,7 +585,7 @@ fn an_episode_entry_and_an_activity_reach_the_toast_feed_and_not_the_refreshes()
     let mut r = rig();
     r.pump_n(1);
     let link = r.fake.link(0);
-    let episode = LibraryEntry { item_id: "9".into(), kind: LibraryKind::Episode, state: LibraryState::Created, section: None, title: "Show A S01 E01".into() };
+    let episode = LibraryEntry { item_id: "9".into(), kind: LibraryKind::Episode, state: LibraryState::Created, section: None, title: "Show A S01 E01".into(), parent_id: None, root_id: None };
     let credits = ActivityEntry {
         uuid: "u".into(),
         kind: ActivityKind::Credits,

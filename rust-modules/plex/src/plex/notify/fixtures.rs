@@ -93,7 +93,7 @@ pub const MALFORMED: [&str; 9] = [
 /// `rootItemID`), states 1 and 4 carrying `metadataState` and `mediaState`, and three bare state-5
 /// frames, each a finished frame.
 pub const EPISODE_ADD: [&str; 18] = [
-    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","parentItemID":"5002","rootItemID":"5001","type":4,"title":"Show A S01 E01","state":0,"metadataState":"created","updatedAt":1760000600}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","parentItemID":"5002","rootItemID":"5001","type":4,"title":"","state":0,"metadataState":"created","updatedAt":1760000600}}"#,
     r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":1,"metadataState":"created","updatedAt":1760000600}}"#,
     r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":1,"metadataState":"created","mediaState":"analyzing","updatedAt":1760000600}}"#,
     r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":1,"metadataState":"created","updatedAt":1760000600}}"#,
@@ -111,6 +111,15 @@ pub const EPISODE_ADD: [&str; 18] = [
     r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":4,"metadataState":"loading","updatedAt":1760000601}}"#,
     r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":4,"metadataState":"loading","updatedAt":1760000601}}"#,
     r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":5,"updatedAt":1760000601}}"#,
+];
+
+/// An existing episode refreshed by a re-scan, as captured (a season of 52 was): the same finished
+/// frame an add ends with, but NO state-0 frame before it.
+pub const EPISODE_REFRESH: [&str; 4] = [
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5101","type":4,"title":"Show B S01 E01","state":5,"metadataState":"processing","updatedAt":1760000700}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5101","type":4,"title":"Show B S01 E01","state":4,"metadataState":"loading","updatedAt":1760000700}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5101","type":4,"title":"Show B S01 E01","state":4,"metadataState":"loading","updatedAt":1760000700}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5101","type":4,"title":"Show B S01 E01","state":5,"updatedAt":1760000700}}"#,
 ];
 
 /// An episode's delete, as captured: state 9 with `metadataState` "deleted" and its parent and root ids.

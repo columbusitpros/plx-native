@@ -140,7 +140,7 @@ fn created_or_removed_items_owe_the_servers_grids_one_re_list() {
     let mut stores = holding(&[]);
     use crate::stores::notify::NotifyLibrary;
     use plx_plex::plex::notify::{LibraryEntry, LibraryKind, LibraryState};
-    let entry = |id: &str, state| LibraryEntry { item_id: id.into(), kind: LibraryKind::Movie, state, section: None, title: String::new() };
+    let entry = |id: &str, state| LibraryEntry { item_id: id.into(), kind: LibraryKind::Movie, state, section: None, title: String::new(), parent_id: None, root_id: None };
     let out = NotifyOut {
         library: vec![
             NotifyLibrary { sid: SID, entries: vec![entry("a", LibraryState::Created)] },
@@ -527,7 +527,7 @@ use crate::watchlist::model::TileState;
 use plx_plex::plex::notify::{LibraryEntry, LibraryKind, LibraryState};
 
 fn change(kind: LibraryKind, state: LibraryState, rk: &str) -> LibraryEntry {
-    LibraryEntry { item_id: rk.into(), kind, state, section: Some("1".into()), title: String::new() }
+    LibraryEntry { item_id: rk.into(), kind, state, section: Some("1".into()), title: String::new(), parent_id: None, root_id: None }
 }
 
 fn created(rk: &str) -> LibraryEntry {

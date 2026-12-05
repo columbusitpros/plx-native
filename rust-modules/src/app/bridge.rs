@@ -2646,7 +2646,7 @@ fn start_jobs(&mut self, jobs: Vec<plx_data::stores::StoreJob>) -> usize {
             out.library.push(plx_data::stores::notify::NotifyLibrary { sid: target.sid, entries: vec![LibraryEntry {
                 item_id: if target.kind >= 2 && !target.show_rk.is_empty() { target.show_rk } else { target.rk },
                 kind: if target.kind == 0 { LibraryKind::Movie } else { LibraryKind::Show },
-                state: LibraryState::Deleted, section: None, title: String::new(),
+                state: LibraryState::Deleted, section: None, title: String::new(), parent_id: None, root_id: None,
             }] });
         }
         self.stores.watchlist.observe_snapshot(self.store_runner.watchlist_snapshot(&self.retained.client_keys, &mut self.retained.watchlist_capture));

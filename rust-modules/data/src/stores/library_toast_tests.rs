@@ -47,8 +47,10 @@ impl Rig {
         self.pump(0);
     }
 
+    /// An item the server added: its state-0 frame, then its finished frame.
     fn add(&mut self, id: &str, kind: LibraryKind, title: &str) {
-        self.feed(1, vec![entry(id, kind, LibraryState::Created, title)], vec![]);
+        let added = LibraryEntry { parent_id: Some("p".into()), root_id: Some("r".into()), ..entry(id, kind, LibraryState::Added, "") };
+        self.feed(1, vec![added, entry(id, kind, LibraryState::Created, title)], vec![]);
     }
 
     /// The ids of the one lookup the store emitted, answered with one row per id.
@@ -63,7 +65,7 @@ impl Rig {
 }
 
 fn entry(id: &str, kind: LibraryKind, state: LibraryState, title: &str) -> LibraryEntry {
-    LibraryEntry { item_id: id.into(), kind, state, section: Some("5".into()), title: title.into() }
+    LibraryEntry { item_id: id.into(), kind, state, section: Some("5".into()), title: title.into(), parent_id: None, root_id: None }
 }
 
 fn job(kind: ActivityKind, phase: ActivityPhase, uuid: &str, subtitle: &str) -> ActivityEntry {
@@ -106,8 +108,8 @@ fn items_added_close_together_are_one_toast() {
 fn a_toast_never_follows_another_within_the_cool_down_even_from_another_server() {
     let mut r = rig();
     r.keys = owned(&[1, 2]);
-    r.feed(1, vec![entry("1", LibraryKind::Movie, LibraryState::Created, "Movie A")], vec![]);
-    r.feed(2, vec![entry("2", LibraryKind::Movie, LibraryState::Created, "Movie B")], vec![]);
+    r.add("1", LibraryKind::Movie, "Movie A");
+    r.feed(2, vec![entry("2", LibraryKind::Movie, LibraryState::Added, ""), entry("2", LibraryKind::Movie, LibraryState::Created, "Movie B")], vec![]);
     r.wait(30);
     assert_eq!(r.lookup(), Some(vec!["1".into()]));
     r.pump(0);
@@ -235,7 +237,10 @@ fn a_refused_lookup_drops_its_toast_and_the_next_batch_is_asked_for() {
 fn a_batch_past_the_cap_is_counted_and_only_the_first_items_are_looked_up() {
     let mut r = rig();
     let many: Vec<_> = (0..MAX_PENDING + 10)
-        .map(|i| entry(&i.to_string(), LibraryKind::Episode, LibraryState::Created, &format!("Show A S01 E{i}")))
+        .flat_map(|i| [
+            entry(&i.to_string(), LibraryKind::Episode, LibraryState::Added, ""),
+            entry(&i.to_string(), LibraryKind::Episode, LibraryState::Created, &format!("Show A S01 E{i}")),
+        ])
         .collect();
     r.feed(1, many, vec![]);
     r.wait(30);
@@ -267,4 +272,48 @@ fn a_reset_forgets_what_was_waiting_and_ignores_the_answer_still_out() {
     r.wait(60);
     assert!(r.store.take_toast().is_none());
     assert!(!r.store.has_jobs());
+}
+
+#[test]
+fn a_finished_frame_with_no_added_frame_is_a_refresh_and_is_not_announced() {
+    let mut r = rig();
+    for _ in 0..3 {
+        r.feed(1, vec![entry("5101", LibraryKind::Episode, LibraryState::Created, "Show B S01 E01")], vec![]);
+    }
+    r.wait(120);
+    assert_eq!(r.lookup(), None);
+    r.add("5101", LibraryKind::Episode, "Show B S01 E01");
+    r.wait(30);
+    assert_eq!(r.lookup(), Some(vec!["5101".into()]), "an added frame that comes first makes the next finished frame count");
+}
+
+#[test]
+fn a_toast_names_the_season_and_show_the_added_frames_gave() {
+    let mut r = rig();
+    for (id, parent, root) in [("1", "s1", "a"), ("2", "s1", "a"), ("3", "s9", "b")] {
+        let added = LibraryEntry { parent_id: Some(parent.into()), root_id: Some(root.into()), ..entry(id, LibraryKind::Episode, LibraryState::Added, "") };
+        r.feed(1, vec![added, entry(id, LibraryKind::Episode, LibraryState::Created, &format!("Show {root} {id}"))], vec![]);
+    }
+    r.wait(30);
+    r.lookup().expect("a lookup");
+    r.pump(0);
+    let groups = r.store.take_toast().expect("a toast").groups;
+    let group = |p: &str, root: &str, count| ToastGroup { parent_id: Some(p.into()), root_id: Some(root.into()), count };
+    assert_eq!(groups, [group("s1", "a", 2), group("s9", "b", 1)]);
+}
+
+#[test]
+fn a_feed_that_never_goes_quiet_is_announced_two_minutes_after_its_first_item() {
+    let mut r = rig();
+    r.add("0", LibraryKind::Episode, "Show A S01 E00");
+    for i in 1..12 {
+        r.wait(10);
+        r.add(&i.to_string(), LibraryKind::Episode, &format!("Show A S01 E{i:02}"));
+    }
+    assert_eq!(r.lookup(), None, "110 s in, with an item 0 s ago");
+    r.wait(10);
+    let ids = r.lookup().expect("the ceiling releases it");
+    assert_eq!(ids.len(), 8, "the first 8 of the 12 are looked up");
+    r.pump(0);
+    assert_eq!(r.store.take_toast().map(|t| t.total), Some(12));
 }

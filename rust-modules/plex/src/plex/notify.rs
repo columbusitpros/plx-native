@@ -171,6 +171,11 @@ pub enum LibraryKind {
 /// arrives more than once (three times in the captured add), so a consumer keys on `item_id`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LibraryState {
+    /// The server saw a NEW item: state 0 with `metadataState` "created", the FIRST frame of its
+    /// sequence, carrying `parentItemID` and `rootItemID`. A refresh of an item the library already
+    /// held sends no such frame (the capture of a re-scan has none), so it is what tells an add from
+    /// a refresh, whose finished frame is the same.
+    Added,
     /// The scanner finished the item: state 5 with no `metadataState` and no `mediaState`, the LAST
     /// frame of its sequence. State 5 also opens the sequence (with `metadataState: "processing"`),
     /// before the item has its metadata, so state alone is not "finished".
@@ -194,6 +199,10 @@ pub struct LibraryEntry {
     /// ([`ActivityEntry::subtitle`]) and the only way to tell a moved file from a new one: a delete
     /// and a later create of the same file name the same title under two `itemID`s.
     pub title: String,
+    /// `parentItemID` (an episode's season) and `rootItemID` (its show), which only an
+    /// [`LibraryState::Added`] frame and a delete carry.
+    pub parent_id: Option<String>,
+    pub root_id: Option<String>,
 }
 
 /// The server background jobs [`classify`] keeps: the two that run on an episode after its scan.
@@ -295,6 +304,7 @@ const LIBRARY_IDENTIFIER: &str = "com.plexapp.plugins.library";
 const TYPE_MOVIE: i64 = 1;
 const TYPE_SHOW: i64 = 2;
 const TYPE_EPISODE: i64 = 4;
+const STATE_ADDED: i64 = 0;
 const STATE_PROCESSED: i64 = 5;
 const STATE_DELETED: i64 = 9;
 
@@ -323,6 +333,8 @@ fn library_entry(entry: &serde_json::Value) -> Option<LibraryEntry> {
         _ => return None,
     };
     let state = match whole(&entry["state"])? {
+        STATE_ADDED if text(&entry["metadataState"]).as_deref() != Some("created") => return None,
+        STATE_ADDED => LibraryState::Added,
         STATE_PROCESSED if in_progress(entry) => return None,
         STATE_PROCESSED => LibraryState::Created,
         STATE_DELETED => LibraryState::Deleted,
@@ -332,6 +344,8 @@ fn library_entry(entry: &serde_json::Value) -> Option<LibraryEntry> {
         item_id, kind, state,
         section: text(&entry["sectionID"]),
         title: text(&entry["title"]).unwrap_or_default(),
+        parent_id: text(&entry["parentItemID"]).filter(|id| !id.is_empty()),
+        root_id: text(&entry["rootItemID"]).filter(|id| !id.is_empty()),
     })
 }
 
@@ -668,7 +682,7 @@ mod tests {
     }
 
     fn entry(id: &str, kind: LibraryKind, state: LibraryState, section: Option<&str>, title: &str) -> LibraryEntry {
-        LibraryEntry { item_id: id.into(), kind, state, section: section.map(str::to_owned), title: title.into() }
+        LibraryEntry { item_id: id.into(), kind, state, section: section.map(str::to_owned), title: title.into(), parent_id: None, root_id: None }
     }
 
     /// The entries a whole sequence of captured frames yields, in order.
@@ -732,15 +746,29 @@ mod tests {
             .filter(|(_, f)| timeline(f) != Notification::Ignored)
             .map(|(i, _)| i)
             .collect();
-        assert_eq!(finished, [8, 13, 17], "state 0, 1 and 4 and every frame with a metadata or media state is progress");
-        assert_eq!(kept(&fixtures::EPISODE_ADD), [created.clone(), created.clone(), created]);
+        assert_eq!(finished, [0, 8, 13, 17], "state 1 and 4 and every frame with a metadata or media state is progress");
+        let added = LibraryEntry {
+            parent_id: Some("5002".into()), root_id: Some("5001".into()), ..entry("5003", LibraryKind::Episode, LibraryState::Added, Some("5"), "")
+        };
+        assert_eq!(kept(&fixtures::EPISODE_ADD), [added, created.clone(), created.clone(), created]);
+    }
+
+    #[test]
+    fn a_captured_refresh_has_the_finished_frame_of_an_add_and_no_added_frame() {
+        assert_eq!(
+            kept(&fixtures::EPISODE_REFRESH),
+            [entry("5101", LibraryKind::Episode, LibraryState::Created, Some("5"), "Show B S01 E01")]
+        );
     }
 
     #[test]
     fn captured_episode_season_and_show_deletes_are_read_at_state_9() {
         assert_eq!(
             library_of(fixtures::EPISODE_DELETED),
-            [entry("5003", LibraryKind::Episode, LibraryState::Deleted, Some("5"), "Show A S01 E01")]
+            [LibraryEntry {
+                parent_id: Some("5002".into()), root_id: Some("5001".into()),
+                ..entry("5003", LibraryKind::Episode, LibraryState::Deleted, Some("5"), "Show A S01 E01")
+            }]
         );
         assert_eq!(
             library_of(fixtures::SHOW_DELETED),
@@ -832,6 +860,7 @@ mod tests {
         for extra in [r#","metadataState":"processing""#, r#","metadataState":"queued""#, r#","mediaState":"analyzing""#] {
             assert_eq!(timeline(&frame("5", extra)), Notification::Ignored, "{extra}");
         }
+        assert!(matches!(timeline(&frame("0", r#","metadataState":"created""#)), Notification::Library(_)));
         for state in ["0", "1", "2", "3", "4", "6"] {
             assert_eq!(timeline(&frame(state, "")), Notification::Ignored, "state {state}");
         }

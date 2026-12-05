@@ -542,6 +542,8 @@ impl Stores {
         for e in &library.entries {
             let Some(kind) = watch_kind(e.kind) else { continue };
             match e.state {
+                // `NotifyStore` keeps these for the toast and never lists them here.
+                LibraryState::Added => {}
                 LibraryState::Created if !follow => created += 1,
                 LibraryState::Deleted if !follow => deleted += 1,
                 LibraryState::Created => {
