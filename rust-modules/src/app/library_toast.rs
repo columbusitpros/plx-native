@@ -47,9 +47,16 @@ pub(crate) fn text_of(toast: &Toast) -> Option<Text> {
     Some(Text::new(msg::widgets_library_toast_now_in_plex(), &title, &title, None, sid, &first.thumb))
 }
 
+/// Is the toast over video: the player is the route, or the hardware video plane is bound (the trailer
+/// preview binds it on a page). Glass is never drawn over video, so this picks the pill.
+fn over_video(player_route: bool, plane_bound: bool) -> bool {
+    player_route || plane_bound
+}
+
 /// One frame: take a toast the pump made ready, then step the widget. `true` when the toast changed
 /// what is on screen, so the loop owes a frame.
 pub(crate) fn update(app: &mut App, fr: &Frame, ready: bool) -> bool {
+    let video = over_video(matches!(app.route(), super::AppArg::Player), app.player.video_plane_bound);
     let mut bridge = app.runtime.bridge(&mut app.bridge);
     #[cfg(feature = "devtriggers")]
     if demo::take() {
@@ -68,7 +75,9 @@ pub(crate) fn update(app: &mut App, fr: &Frame, ready: bool) -> bool {
     // `libtoast` (a dev trigger) forces a shape: the simulator plays no video, so it has no route to read one from.
     let (shape, held) = if let Some(shape) = app.scenarios.shots.libtoast_shape {
         (shape, false)
-    } else if fr.player {
+    } else if video {
+        // `fr.player` is set later in the frame (`publish_resources`), so here it still holds the value
+        // `Frame::begin` gave it, `false`: the route is read directly.
         (Shape::Pill, bridge::player(&app.pages).is_some_and(|p| p.hud_up(&app.player.session, fr.now)))
     } else {
         (Shape::Card, false)
@@ -123,6 +132,13 @@ pub(crate) fn demo_key(sym: u32, wcode: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn video_on_the_route_or_the_plane_is_the_pill() {
+        assert!(super::over_video(true, false));
+        assert!(super::over_video(false, true));
+        assert!(!super::over_video(false, false));
+    }
+
     /// A slow frame (a video playing on this set) counts its real time toward the toast's waits, which the
     /// animation `dt`'s 50 ms clamp did not: at 8 frames a second the 30 s quiet wait took a minute.
     #[test]
