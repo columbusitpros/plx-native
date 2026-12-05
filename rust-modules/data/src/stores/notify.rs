@@ -27,7 +27,7 @@
 //! a flapping feed backs off instead of resetting on its first frame and resyncs once per
 //! escalation, the rest waiting until it has stayed live for a while.
 
-use plx_plex::plex::notify::{LibraryEntry, Notification, NotifyEnd, PlaySession};
+use plx_plex::plex::notify::{LibraryEntry, LibraryKind, Notification, NotifyEnd, PlaySession};
 use plx_plex::plex::ServerId;
 use plx_plex::plex::{ClientKey, ClientKeys};
 use plx_machine::machine::{Addr, MachineId, RequestId};
@@ -174,8 +174,8 @@ impl Conn {
             }
             match n {
                 Notification::Play(mut s) => sessions.append(&mut s),
-                Notification::Library(mut e) => library.append(&mut e),
-                Notification::Ping | Notification::Ignored => {}
+                Notification::Library(e) => library.extend(e.into_iter().filter(|e| e.kind != LibraryKind::Episode)),
+                Notification::Activity(_) | Notification::Ping | Notification::Ignored => {}
             }
         }
         if self.state == State::Live && frame.saturating_sub(self.live_since) >= STABLE_FRAMES {

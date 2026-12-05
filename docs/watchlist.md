@@ -328,8 +328,8 @@ of an unchanged list costs one conditional request for page 0 (see the ETag note
 What the PMS notification feed (`docs/pms-api.md` section 9) does and does not carry:
 
 - **(a) Library adds and removes flip a tile live on an owned server.** The feed subscribes to
-  `filters=playing,timeline`; a finished movie or show create or delete (`TimelineEntry` state 5 with no `metadataState`, and
-  state 9, which is UNVERIFIED: no delete has been captured) owes the Watchlist one re-match of that server (`stores::notify_map`, plan §1.11 B(a)):
+  `filters=playing,timeline,activity`; a finished movie or show create or delete (`TimelineEntry` state 5 with no `metadataState`, and
+  state 9; an episode's entries are dropped before the store) owes the Watchlist one re-match of that server (`stores::notify_map`, plan §1.11 B(a)):
   a delete of the item a tile is matched to asks again about that guid, a create asks again about the
   titles of that kind the server was not seen to hold (40 guids to a request). It is made once the
   server's feed has gone quiet (no library entry for 10 s, or 60 s since the oldest unspent one, so a

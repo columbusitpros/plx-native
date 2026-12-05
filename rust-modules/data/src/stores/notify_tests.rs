@@ -577,6 +577,24 @@ fn library_changes_are_output_per_server_beside_the_plays() {
 }
 
 #[test]
+fn an_episode_entry_and_an_activity_are_not_output() {
+    use plx_plex::plex::notify::{ActivityEntry, ActivityKind, ActivityPhase, LibraryEntry, LibraryKind, LibraryState};
+    let mut r = rig();
+    r.pump_n(1);
+    let link = r.fake.link(0);
+    let episode = LibraryEntry { item_id: "9".into(), kind: LibraryKind::Episode, state: LibraryState::Created, section: None };
+    link.push(Notification::Library(vec![episode]));
+    link.push(Notification::Activity(vec![ActivityEntry {
+        uuid: "u".into(),
+        kind: ActivityKind::Credits,
+        phase: ActivityPhase::Started,
+        subtitle: String::new(),
+        progress: None,
+    }]));
+    assert_eq!(r.pump(), NotifyOut::default(), "a scan of episodes must not owe the lists a refresh");
+}
+
+#[test]
 fn reset_closes_everything_and_the_next_connect_is_a_first_connect() {
     let mut r = rig();
     r.pump_n(1);

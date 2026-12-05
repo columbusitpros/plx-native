@@ -1,4 +1,4 @@
-//! The `timeline` frames [`super::classify`] is tested against, in one place.
+//! The `timeline` and `activity` frames [`super::classify`] is tested against, in one place.
 //!
 //! **CAPTURED SHAPE, SCRUBBED.** These are built from passive captures of a real server's feed
 //! (`docs/pms-api.md` §9): `event: timeline`, `data: {"TimelineEntry":{...}}`, ONE object per frame, no
@@ -10,8 +10,12 @@
 //! What the captures show: a movie or show runs state 5 (`metadataState` "processing"), 4 ("loading"),
 //! then 5 with NO `metadataState` (the finished frame); a season runs 2 ("matching"), 5, 3 ("queued"),
 //! 3 ("processing"), 4 ("loading"), 5 and its episodes interleave; a music track (type 10) is two
-//! state-5 frames, the first with `mediaState` "analyzing". No delete was observed: [`MOVIE_DELETED`]
-//! is the community-documented state 9 and is NOT a recording.
+//! state-5 frames, the first with `mediaState` "analyzing". No movie delete was observed:
+//! [`MOVIE_DELETED`] is the community-documented state 9 and is NOT a recording; [`EPISODE_DELETED`],
+//! [`SEASON_DELETED`] and [`SHOW_DELETED`] are.
+//!
+//! The episode and `activity` frames are from a second capture (2026-12-04, a scan of a new show),
+//! scrubbed the same way; the activity uuids are as captured.
 
 /// A movie add, as captured: processing, loading, then the finished frame.
 pub const MOVIE_ADD: [&str; 3] = [
@@ -83,4 +87,62 @@ pub const MALFORMED: [&str; 9] = [
     r#"{"TimelineEntry":{"itemID":"33","type":1,"state":null}}"#,
     r#"{"TimelineEntry":"not an object"}"#,
     r#"{"TimelineEntry":[]}"#,
+];
+
+/// One episode's add, as captured when a scan found a new show: state 0 (with its `parentItemID` and
+/// `rootItemID`), states 1 and 4 carrying `metadataState` and `mediaState`, and three bare state-5
+/// frames, each a finished frame.
+pub const EPISODE_ADD: [&str; 18] = [
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","parentItemID":"5002","rootItemID":"5001","type":4,"title":"Show A S01 E01","state":0,"metadataState":"created","updatedAt":1760000600}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":1,"metadataState":"created","updatedAt":1760000600}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":1,"metadataState":"created","mediaState":"analyzing","updatedAt":1760000600}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":1,"metadataState":"created","updatedAt":1760000600}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":1,"metadataState":"processing","updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":1,"metadataState":"processing","updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":4,"metadataState":"loading","updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":4,"metadataState":"loading","updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":5,"updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":4,"metadataState":"loading","updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":4,"metadataState":"loading","mediaState":"analyzing","updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":4,"metadataState":"loading","mediaState":"thumbnailing","updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":4,"metadataState":"loading","updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":5,"updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":5,"metadataState":"processing","updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":4,"metadataState":"loading","updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":4,"metadataState":"loading","updatedAt":1760000601}}"#,
+    r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","type":4,"title":"Show A S01 E01","state":5,"updatedAt":1760000601}}"#,
+];
+
+/// An episode's delete, as captured: state 9 with `metadataState` "deleted" and its parent and root ids.
+pub const EPISODE_DELETED: &str = r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5003","parentItemID":"5002","rootItemID":"5001","type":4,"title":"Show A S01 E01","state":9,"metadataState":"deleted","updatedAt":1760000607}}"#;
+
+/// A season's delete, as captured: it names its show as `parentItemID` and has no `rootItemID`.
+pub const SEASON_DELETED: &str = r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5002","parentItemID":"5001","type":3,"title":"Season 1","state":9,"metadataState":"deleted","updatedAt":1760000607}}"#;
+
+/// A show's delete, as captured: no parent and no root.
+pub const SHOW_DELETED: &str = r#"{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"5","itemID":"5001","type":2,"title":"Show A (2026)","state":9,"metadataState":"deleted","updatedAt":1760000607}}"#;
+
+/// One `media.generate.intros` activity, as captured: its `subtitle` is empty at the start and the end and
+/// names the season (never an item key) on an update.
+pub const INTROS: [&str; 3] = [
+    r#"{"ActivityNotification":{"event":"started","uuid":"e3ce166c-bb9d-4876-b309-05d9e4dc699d","Activity":{"uuid":"e3ce166c-bb9d-4876-b309-05d9e4dc699d","type":"media.generate.intros","cancellable":false,"userID":1,"title":"Detecting intros","subtitle":"","progress":-1}}}"#,
+    r#"{"ActivityNotification":{"event":"updated","uuid":"e3ce166c-bb9d-4876-b309-05d9e4dc699d","Activity":{"uuid":"e3ce166c-bb9d-4876-b309-05d9e4dc699d","type":"media.generate.intros","cancellable":false,"userID":1,"title":"Detecting intros","subtitle":"Show A S01","progress":0}}}"#,
+    r#"{"ActivityNotification":{"event":"ended","uuid":"e3ce166c-bb9d-4876-b309-05d9e4dc699d","Activity":{"uuid":"e3ce166c-bb9d-4876-b309-05d9e4dc699d","type":"media.generate.intros","cancellable":false,"userID":1,"title":"Detecting intros","subtitle":"","progress":100}}}"#,
+];
+
+/// One `media.generate.credits` activity, as captured: its `subtitle` names the episode by title.
+pub const CREDITS: [&str; 3] = [
+    r#"{"ActivityNotification":{"event":"started","uuid":"6c503157-66d3-4d2e-bfdb-9bc79e75a4c2","Activity":{"uuid":"6c503157-66d3-4d2e-bfdb-9bc79e75a4c2","type":"media.generate.credits","cancellable":false,"userID":1,"title":"Detecting Credits","subtitle":"Show A S01 E01","progress":-1}}}"#,
+    r#"{"ActivityNotification":{"event":"updated","uuid":"6c503157-66d3-4d2e-bfdb-9bc79e75a4c2","Activity":{"uuid":"6c503157-66d3-4d2e-bfdb-9bc79e75a4c2","type":"media.generate.credits","cancellable":false,"userID":1,"title":"Detecting Credits","subtitle":"Show A S01 E01","progress":75}}}"#,
+    r#"{"ActivityNotification":{"event":"ended","uuid":"6c503157-66d3-4d2e-bfdb-9bc79e75a4c2","Activity":{"uuid":"6c503157-66d3-4d2e-bfdb-9bc79e75a4c2","type":"media.generate.credits","cancellable":false,"userID":1,"title":"Detecting Credits","subtitle":"Show A S01 E01","progress":100}}}"#,
+];
+
+/// One frame each of the other activity types the server sent during the scan: classified as nothing.
+pub const OTHER_ACTIVITY: [&str; 6] = [
+    r#"{"ActivityNotification":{"event":"ended","uuid":"0363e0c6-0010-4b35-8cbf-76f96a3444d8","Activity":{"uuid":"0363e0c6-0010-4b35-8cbf-76f96a3444d8","type":"library.update.section","cancellable":false,"userID":1,"title":"Scanning TV Shows","subtitle":"Show A (2026) - Season 01","progress":100,"Context":{"librarySectionID":"5"}}}}"#,
+    r#"{"ActivityNotification":{"event":"started","uuid":"695483ca-4f5d-452b-9f1d-c21e58b48bd2","Activity":{"uuid":"695483ca-4f5d-452b-9f1d-c21e58b48bd2","type":"library.update.item.metadata","cancellable":false,"userID":1,"title":"Updating Metadata","subtitle":"Show A S01","progress":-1}}}"#,
+    r#"{"ActivityNotification":{"event":"started","uuid":"061f3d15-7904-4da5-ad37-11703e10d07e","Activity":{"uuid":"061f3d15-7904-4da5-ad37-11703e10d07e","type":"media.generate.chapter.thumbs","cancellable":false,"userID":1,"title":"Generating video chapter thumbnails","subtitle":"Show A S01 E01","progress":-1}}}"#,
+    r#"{"ActivityNotification":{"event":"updated","uuid":"61934427-e20d-499e-b62d-b4aa2a86a1bd","Activity":{"uuid":"61934427-e20d-499e-b62d-b4aa2a86a1bd","type":"media.generate.loudness","cancellable":false,"userID":1,"title":"Generating loudness data","subtitle":"Show A S01 E01","progress":0}}}"#,
+    r#"{"ActivityNotification":{"event":"started","uuid":"693517a5-c576-4923-ba28-b03edbb1fe50","Activity":{"uuid":"693517a5-c576-4923-ba28-b03edbb1fe50","type":"media.generate.voice.activity","cancellable":false,"userID":1,"title":"Detecting Voice Activity","subtitle":"Show A S01 E01","progress":-1}}}"#,
+    r#"{"ActivityNotification":{"event":"started","uuid":"622bb4cb-d2d7-4bc0-aebe-e318fe73a9d6","Activity":{"uuid":"622bb4cb-d2d7-4bc0-aebe-e318fe73a9d6","type":"provider.subscriptions.process","cancellable":true,"userID":1,"title":"Processing subscriptions","subtitle":"","progress":0}}}"#,
 ];

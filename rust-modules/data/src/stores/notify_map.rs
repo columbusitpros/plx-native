@@ -375,10 +375,11 @@ impl NotifyMap {
     }
 }
 
-fn watch_kind(kind: LibraryKind) -> WatchKind {
+fn watch_kind(kind: LibraryKind) -> Option<WatchKind> {
     match kind {
-        LibraryKind::Movie => WatchKind::Movie,
-        LibraryKind::Show => WatchKind::Show,
+        LibraryKind::Movie => Some(WatchKind::Movie),
+        LibraryKind::Show => Some(WatchKind::Show),
+        LibraryKind::Episode => None,
     }
 }
 
@@ -539,7 +540,7 @@ impl Stores {
             .then(|| self.watchlist.held_by_rk(sid));
         let (mut created, mut deleted) = (0, 0);
         for e in &library.entries {
-            let kind = watch_kind(e.kind);
+            let Some(kind) = watch_kind(e.kind) else { continue };
             match e.state {
                 LibraryState::Created if !follow => created += 1,
                 LibraryState::Deleted if !follow => deleted += 1,

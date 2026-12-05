@@ -3,11 +3,13 @@
 //! for the next poll. `docs/pms-api.md` §9 is the measured contract; the bundled OpenAPI spec names
 //! the path and the query parameter differently and is not the authority here.
 //!
-//! The feed carries `playing` (other clients' sessions) and `timeline` (library items created or
-//! deleted); [`classify`] reads both. **The `timeline` frame shape is the one captured from a real
-//! server** (`docs/pms-api.md` §9): `event: timeline`, `data: {"TimelineEntry":{...}}`, one OBJECT per
-//! frame, no `NotificationContainer`. A delete has not been observed. The scrubbed frames it is
-//! tested against live in `notify/fixtures.rs`.
+//! The feed carries `playing` (other clients' sessions), `timeline` (library items created or
+//! deleted) and `activity` (the server's background jobs); [`classify`] reads all three. **The
+//! `timeline` and `activity` frame shapes are the ones captured from a real server**
+//! (`docs/pms-api.md` §9): `event: timeline`, `data: {"TimelineEntry":{...}}` and `event: activity`,
+//! `data: {"ActivityNotification":{...}}`, one OBJECT per frame, no `NotificationContainer`. A show,
+//! season and episode delete has been observed; a movie's has not. The scrubbed frames it is tested
+//! against live in `notify/fixtures.rs`.
 //!
 //! This file is the PROTOCOL half and nothing else: [`SseParser`] turns bytes into frames,
 //! [`classify`] turns a frame into a [`Notification`], and [`Client::notifications`] runs one
@@ -27,9 +29,10 @@ use std::time::Duration;
 /// `Accept` for the feed. The server answers `text/event-stream` to it.
 const ACCEPT_EVENT_STREAM: &str = "Accept: text/event-stream";
 
-/// The event types the feed asks for. `timeline` is the library's creates and deletes; the comma
-/// list (percent-encoded) was measured to deliver `timeline` frames (`docs/pms-api.md` §9).
-const FILTERS: &str = "playing,timeline";
+/// The event types the feed asks for. `timeline` is the library's creates and deletes and `activity`
+/// the server's background jobs; the comma list (percent-encoded) was measured to deliver `timeline`
+/// frames (`docs/pms-api.md` §9).
+const FILTERS: &str = "playing,timeline,activity";
 
 /// How long the feed may be silent before the read ends as [`NotifyEnd::Silent`]. The server pings
 /// about every 10 s (`docs/pms-api.md` §9), so 25 s is two missed pings and a margin.
@@ -154,27 +157,30 @@ pub struct PlaySession {
     pub state: PlayState,
 }
 
-/// What kind of library item a `timeline` entry names. Only the two kinds the Watchlist matches
-/// by guid are kept; every other type (episodes, music, photos) is dropped by [`classify`].
+/// What kind of library item a `timeline` entry names. Movies and shows are what the Watchlist
+/// matches by guid; episodes are kept for the consumers that follow them. Every other type (seasons,
+/// music, photos) is dropped by [`classify`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LibraryKind {
     Movie,
     Show,
+    Episode,
 }
 
-/// A library item's lifecycle as a finished `timeline` entry reports it.
+/// A library item's lifecycle as a finished `timeline` entry reports it. An episode's finished frame
+/// arrives more than once (three times in the captured add), so a consumer keys on `item_id`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LibraryState {
     /// The scanner finished the item: state 5 with no `metadataState` and no `mediaState`, the LAST
     /// frame of its sequence. State 5 also opens the sequence (with `metadataState: "processing"`),
     /// before the item has its metadata, so state alone is not "finished".
     Created,
-    /// The item left the library (state 9). **UNVERIFIED: no delete has been captured**; 9 is the
-    /// community-documented value and the frame's other fields are unknown.
+    /// The item left the library: state 9 with `metadataState` "deleted", captured for a show, a
+    /// season and episodes (`docs/pms-api.md` §9). **A movie's delete has not been captured.**
     Deleted,
 }
 
-/// One finished create or delete of a movie or show. The wire names an `itemID` (the item's
+/// One finished create or delete of a movie, show or episode. The wire names an `itemID` (the item's
 /// `ratingKey` on that server), never a guid.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LibraryEntry {
@@ -185,13 +191,47 @@ pub struct LibraryEntry {
     pub section: Option<String>,
 }
 
+/// The server background jobs [`classify`] keeps: the two that run on an episode after its scan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivityKind {
+    /// `media.generate.intros`.
+    Intros,
+    /// `media.generate.credits`.
+    Credits,
+}
+
+/// Where a job is in its life, as the frame's `event` says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivityPhase {
+    Started,
+    Updated,
+    Ended,
+}
+
+/// One `activity` frame of intro or credits detection. **No field names a library item**: the
+/// frame has no `Context` and the `subtitle` is the item's title as text (an episode for credits, a
+/// season or nothing for intros), so a consumer matches on the `uuid` and shows the `subtitle`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivityEntry {
+    pub uuid: String,
+    pub kind: ActivityKind,
+    pub phase: ActivityPhase,
+    /// Empty when the server sent none.
+    pub subtitle: String,
+    /// Percent done; `None` while the server reports -1 (unknown) or sends none.
+    pub progress: Option<u8>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notification {
     /// Sessions other than ours (the own-session filter already ran). Never empty.
     Play(Vec<PlaySession>),
-    /// Movies or shows the library finished creating or deleted. Never empty; scan progress,
-    /// metadata updates and every other type are already dropped.
+    /// Movies, shows or episodes the library finished creating or deleted. Never empty; scan
+    /// progress, metadata updates and every other type are already dropped.
     Library(Vec<LibraryEntry>),
+    /// Intro or credits detection starting, advancing or ending. Never empty; every other activity
+    /// type is already dropped.
+    Activity(Vec<ActivityEntry>),
     /// The server's keep-alive: a comment line or a `ping` event.
     Ping,
     /// Anything else: an event type this client does not use, or a frame that is not JSON.
@@ -200,7 +240,8 @@ pub enum Notification {
 
 /// Turn one frame into a [`Notification`], dropping every session whose client identifier is
 /// `own_client_id`. A `playing` frame that held only our own sessions is `Ignored`, as is a
-/// `timeline` frame with no finished movie or show create or delete in it.
+/// `timeline` frame with no finished movie, show or episode create or delete in it and an `activity`
+/// frame that is not intro or credits detection.
 pub fn classify(frame: &SseFrame, own_client_id: &str) -> Notification {
     let (event, data) = match frame {
         SseFrame::Comment => return Notification::Ping,
@@ -212,15 +253,20 @@ pub fn classify(frame: &SseFrame, own_client_id: &str) -> Notification {
     let Ok(root) = serde_json::from_str::<serde_json::Value>(data) else {
         return Notification::Ignored;
     };
-    // A captured `timeline` frame has no `NotificationContainer`: the event name is its type and the
-    // data is `{"TimelineEntry":{...}}`. The community envelope (`type` inside the container) is
-    // still read, for `playing` frames, whose real shape has not been captured here.
+    // A captured `timeline` or `activity` frame has no `NotificationContainer`: the event name is its
+    // type and the data is `{"TimelineEntry":{...}}` or `{"ActivityNotification":{...}}`. The
+    // community envelope (`type` inside the container) is still read, for `playing` frames, whose
+    // real shape has not been captured here.
     let container = if root["NotificationContainer"].is_object() { &root["NotificationContainer"] } else { &root };
     if event == "timeline" {
         return library(container);
     }
+    if event == "activity" {
+        return activity(container);
+    }
     match container["type"].as_str() {
         Some("timeline") => return library(container),
+        Some("activity") => return activity(container),
         Some(kind) if kind != "playing" => return Notification::Ignored,
         _ => {}
     }
@@ -238,15 +284,16 @@ pub fn classify(frame: &SseFrame, own_client_id: &str) -> Notification {
 
 /// The `identifier` a library entry carries; another plugin's timeline (music, a channel) is not ours.
 const LIBRARY_IDENTIFIER: &str = "com.plexapp.plugins.library";
-/// `TimelineEntry.type` of a movie and of a show, and the `state` values of a processed item and of a
-/// delete (UNVERIFIED, never captured). Every other state is scan progress. Captured states: 2, 3, 4
-/// and 5; a movie runs 5 (`metadataState` processing), 4 (loading), 5 (no `metadataState`).
+/// `TimelineEntry.type` of a movie, a show and an episode, and the `state` values of a processed item
+/// and of a delete. Every other state is scan progress. Captured states: 0 to 5 and 9; a movie runs 5
+/// (`metadataState` processing), 4 (loading), 5 (no `metadataState`).
 const TYPE_MOVIE: i64 = 1;
 const TYPE_SHOW: i64 = 2;
+const TYPE_EPISODE: i64 = 4;
 const STATE_PROCESSED: i64 = 5;
 const STATE_DELETED: i64 = 9;
 
-/// The finished movie and show creates and deletes of a `timeline` payload. `TimelineEntry` is one
+/// The finished movie, show and episode creates and deletes of a `timeline` payload. `TimelineEntry` is one
 /// object on the wire (an array is read too, as the community docs show it). An entry missing its
 /// `itemID`, `type` or `state` is dropped, never guessed at; numbers may arrive as strings.
 fn library(payload: &serde_json::Value) -> Notification {
@@ -267,6 +314,7 @@ fn library_entry(entry: &serde_json::Value) -> Option<LibraryEntry> {
     let kind = match whole(&entry["type"])? {
         TYPE_MOVIE => LibraryKind::Movie,
         TYPE_SHOW => LibraryKind::Show,
+        TYPE_EPISODE => LibraryKind::Episode,
         _ => return None,
     };
     let state = match whole(&entry["state"])? {
@@ -282,6 +330,46 @@ fn library_entry(entry: &serde_json::Value) -> Option<LibraryEntry> {
 /// `mediaState`; the finished frame carries neither.
 fn in_progress(entry: &serde_json::Value) -> bool {
     ["metadataState", "mediaState"].iter().any(|k| text(&entry[*k]).is_some_and(|v| !v.is_empty()))
+}
+
+/// `ActivityNotification.Activity.type` of the two jobs [`ActivityKind`] names.
+const ACTIVITY_INTROS: &str = "media.generate.intros";
+const ACTIVITY_CREDITS: &str = "media.generate.credits";
+
+/// The intro and credits activities of an `activity` payload. `ActivityNotification` is one object on
+/// the wire (an array is read too, as the community docs show it). An entry missing its `uuid`, its
+/// `event` or its `Activity.type`, or of another type, is dropped.
+fn activity(payload: &serde_json::Value) -> Notification {
+    let entry = &payload["ActivityNotification"];
+    let kept: Vec<ActivityEntry> = match entry {
+        serde_json::Value::Array(entries) => entries.iter().filter_map(activity_entry).collect(),
+        serde_json::Value::Object(_) => activity_entry(entry).into_iter().collect(),
+        _ => return Notification::Ignored,
+    };
+    if kept.is_empty() { Notification::Ignored } else { Notification::Activity(kept) }
+}
+
+fn activity_entry(entry: &serde_json::Value) -> Option<ActivityEntry> {
+    let job = &entry["Activity"];
+    let kind = match job["type"].as_str()? {
+        ACTIVITY_INTROS => ActivityKind::Intros,
+        ACTIVITY_CREDITS => ActivityKind::Credits,
+        _ => return None,
+    };
+    let phase = match entry["event"].as_str()? {
+        "started" => ActivityPhase::Started,
+        "updated" => ActivityPhase::Updated,
+        "ended" => ActivityPhase::Ended,
+        _ => return None,
+    };
+    let uuid = text(&job["uuid"]).filter(|u| !u.is_empty())?;
+    Some(ActivityEntry {
+        uuid,
+        kind,
+        phase,
+        subtitle: text(&job["subtitle"]).unwrap_or_default(),
+        progress: whole(&job["progress"]).and_then(|p| u8::try_from(p).ok()).filter(|p| *p <= 100),
+    })
 }
 
 /// A whole number the server wrote as a number or as a numeric string.
@@ -551,8 +639,8 @@ mod tests {
 
     #[test]
     fn unknown_types_and_malformed_data_are_ignored_and_pings_are_pings() {
-        let activity = r#"{"NotificationContainer":{"type":"activity","ActivityNotification":[{"event":"started"}]}}"#;
-        assert_eq!(classify(&msg("notification", activity), "own"), Notification::Ignored);
+        let status = r#"{"NotificationContainer":{"type":"status","StatusNotification":[{"title":"x"}]}}"#;
+        assert_eq!(classify(&msg("notification", status), "own"), Notification::Ignored);
         assert_eq!(classify(&msg("notification", "not json"), "own"), Notification::Ignored);
         assert_eq!(classify(&msg("notification", "{}"), "own"), Notification::Ignored);
         assert_eq!(classify(&SseFrame::Comment, "own"), Notification::Ping);
@@ -607,10 +695,121 @@ mod tests {
     }
 
     #[test]
-    fn seasons_episodes_and_music_tracks_are_dropped_whole() {
-        assert_eq!(kept(&fixtures::SEASON_AND_EPISODES), [], "type 3 and 4 never reach the Watchlist");
+    fn a_season_is_dropped_and_each_of_its_episodes_yields_one_created_entry() {
+        assert_eq!(
+            kept(&fixtures::SEASON_AND_EPISODES),
+            [
+                entry("3002", LibraryKind::Episode, LibraryState::Created, Some("3")),
+                entry("3003", LibraryKind::Episode, LibraryState::Created, Some("3")),
+                entry("3004", LibraryKind::Episode, LibraryState::Created, Some("3")),
+                entry("3005", LibraryKind::Episode, LibraryState::Created, Some("3")),
+            ],
+            "type 3 is dropped; each episode's finished frame is kept"
+        );
+    }
+
+    #[test]
+    fn music_tracks_and_another_plugins_items_are_dropped_whole() {
         assert_eq!(kept(&fixtures::MUSIC_TRACK), [], "type 10, analyzing or not");
         assert_eq!(timeline(fixtures::OTHER_PLUGIN), Notification::Ignored);
+    }
+
+    #[test]
+    fn a_captured_episode_add_yields_a_created_entry_on_each_bare_state_5_frame_only() {
+        let created = entry("5003", LibraryKind::Episode, LibraryState::Created, Some("5"));
+        let finished: Vec<usize> = fixtures::EPISODE_ADD
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| timeline(f) != Notification::Ignored)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(finished, [8, 13, 17], "state 0, 1 and 4 and every frame with a metadata or media state is progress");
+        assert_eq!(kept(&fixtures::EPISODE_ADD), [created.clone(), created.clone(), created]);
+    }
+
+    #[test]
+    fn captured_episode_season_and_show_deletes_are_read_at_state_9() {
+        assert_eq!(
+            library_of(fixtures::EPISODE_DELETED),
+            [entry("5003", LibraryKind::Episode, LibraryState::Deleted, Some("5"))]
+        );
+        assert_eq!(
+            library_of(fixtures::SHOW_DELETED),
+            [entry("5001", LibraryKind::Show, LibraryState::Deleted, Some("5"))]
+        );
+        assert_eq!(timeline(fixtures::SEASON_DELETED), Notification::Ignored, "type 3 is dropped");
+    }
+
+    fn activity_of(data: &str) -> Vec<ActivityEntry> {
+        match classify(&msg("activity", data), "own") {
+            Notification::Activity(entries) => entries,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn job(kind: ActivityKind, phase: ActivityPhase, uuid: &str, subtitle: &str, progress: Option<u8>) -> ActivityEntry {
+        ActivityEntry { uuid: uuid.into(), kind, phase, subtitle: subtitle.into(), progress }
+    }
+
+    #[test]
+    fn a_captured_intro_detection_runs_started_updated_ended() {
+        const UUID: &str = "e3ce166c-bb9d-4876-b309-05d9e4dc699d";
+        let [started, updated, ended] = fixtures::INTROS.map(activity_of);
+        assert_eq!(started, [job(ActivityKind::Intros, ActivityPhase::Started, UUID, "", None)]);
+        assert_eq!(updated, [job(ActivityKind::Intros, ActivityPhase::Updated, UUID, "Show A S01", Some(0))]);
+        assert_eq!(ended, [job(ActivityKind::Intros, ActivityPhase::Ended, UUID, "", Some(100))]);
+    }
+
+    #[test]
+    fn a_captured_credits_detection_names_its_episode_in_the_subtitle() {
+        const UUID: &str = "6c503157-66d3-4d2e-bfdb-9bc79e75a4c2";
+        let [started, updated, ended] = fixtures::CREDITS.map(activity_of);
+        assert_eq!(started, [job(ActivityKind::Credits, ActivityPhase::Started, UUID, "Show A S01 E01", None)]);
+        assert_eq!(updated, [job(ActivityKind::Credits, ActivityPhase::Updated, UUID, "Show A S01 E01", Some(75))]);
+        assert_eq!(ended, [job(ActivityKind::Credits, ActivityPhase::Ended, UUID, "Show A S01 E01", Some(100))]);
+    }
+
+    #[test]
+    fn every_other_captured_activity_type_is_ignored() {
+        for data in fixtures::OTHER_ACTIVITY {
+            assert_eq!(classify(&msg("activity", data), "own"), Notification::Ignored, "{data}");
+        }
+    }
+
+    #[test]
+    fn an_activity_frame_is_read_in_the_community_envelope_and_malformed_ones_are_dropped() {
+        let wrapped = r#"{"NotificationContainer":{"type":"activity","size":1,"ActivityNotification":[
+            {"event":"ended","uuid":"u","Activity":{"uuid":"u","type":"media.generate.credits","subtitle":"Show A S01 E01","progress":100}}]}}"#;
+        assert_eq!(
+            classify(&msg("notification", wrapped), "own"),
+            Notification::Activity(vec![job(ActivityKind::Credits, ActivityPhase::Ended, "u", "Show A S01 E01", Some(100))])
+        );
+        for data in [
+            r#"{"ActivityNotification":{"event":"started"}}"#,
+            r#"{"ActivityNotification":{"event":"started","Activity":{"type":"media.generate.intros"}}}"#,
+            r#"{"ActivityNotification":{"Activity":{"uuid":"u","type":"media.generate.intros"}}}"#,
+            r#"{"ActivityNotification":{"event":"paused","Activity":{"uuid":"u","type":"media.generate.intros"}}}"#,
+            r#"{"ActivityNotification":{"event":"started","Activity":{"uuid":"","type":"media.generate.intros"}}}"#,
+            r#"{"ActivityNotification":"not an object"}"#,
+            r#"{"ActivityNotification":[]}"#,
+            "{}",
+        ] {
+            assert_eq!(classify(&msg("activity", data), "own"), Notification::Ignored, "{data}");
+        }
+    }
+
+    #[test]
+    fn a_progress_outside_zero_to_a_hundred_is_unknown() {
+        let frame = |progress: &str| {
+            format!(
+                r#"{{"ActivityNotification":{{"event":"updated","Activity":{{"uuid":"u","type":"media.generate.credits","progress":{progress}}}}}}}"#
+            )
+        };
+        for progress in ["-1", "101", r#""x""#, "null"] {
+            assert_eq!(activity_of(&frame(progress))[0].progress, None, "{progress}");
+        }
+        assert_eq!(activity_of(&frame("100"))[0].progress, Some(100));
+        assert_eq!(activity_of(&frame(r#""40""#))[0].progress, Some(40));
     }
 
     #[test]
@@ -760,7 +959,7 @@ mod tests {
         assert_eq!(got.len(), 2, "{got:?}");
         assert_eq!(got[0], Notification::Ping);
         assert!(matches!(&got[1], Notification::Play(s) if s.len() == 1));
-        assert!(request.starts_with("GET /:/eventsource/notifications?filters=playing%2Ctimeline&X-Plex-Token="), "{request}");
+        assert!(request.starts_with("GET /:/eventsource/notifications?filters=playing%2Ctimeline%2Cactivity&X-Plex-Token="), "{request}");
         let lower = request.to_ascii_lowercase();
         assert!(lower.contains("accept: text/event-stream"), "{request}");
         assert!(lower.contains("x-plex-client-identifier: cid-own"), "{request}");

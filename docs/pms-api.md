@@ -1643,7 +1643,7 @@ only to a server the account OWNS. Notifications are hints about a stranger's pl
 reach a timeline, a stop, an end-of-stream candidate or a resume point.
 
 ```
-GET /:/eventsource/notifications?filters=playing%2Ctimeline   (Accept: text/event-stream; X-Plex-Token in the query)
+GET /:/eventsource/notifications?filters=playing%2Ctimeline%2Cactivity   (Accept: text/event-stream; X-Plex-Token in the query)
 ```
 
 Measured against a local server with a Guest token:
@@ -1653,8 +1653,8 @@ Measured against a local server with a Guest token:
   twin is `/:/websockets/notifications` on the server and `/:/websocket/notifications` in the spec.
   The measurements win.
 - **A Guest token receives only `playing` events** (session key, the playing client's
-  `clientIdentifier`, `ratingKey`, `viewOffset`, `state`). The app requests `filters=playing,timeline`
-  (the comma sent percent-encoded). The idle measurements below used `filters=playing` alone; a later
+  `clientIdentifier`, `ratingKey`, `viewOffset`, `state`). The app requests
+  `filters=playing,timeline,activity` (the comma sent percent-encoded). The idle measurements below used `filters=playing` alone; a later
   capture on the owner's own server shows the server **accepts both `filters=playing,timeline` and
   `filters=playing%2Ctimeline` and then sends `timeline` frames** (the fallback, no `filters`, is not
   wired and is not needed).
@@ -1680,7 +1680,7 @@ Measured against a local server with a Guest token:
 
 What the parser accepts, leniently: a `data` JSON whose `NotificationContainer.type` is `playing`
 (or absent) and whose `PlaySessionStateNotification` array lists the sessions, or whose type is
-`timeline` (below); every field optional,
+`timeline` or `activity` (below); every field optional,
 ids as strings or numbers, unknown fields and unknown types ignored. A session whose
 `clientIdentifier` is this device's own is dropped before anything else sees it. The envelope's field
 names are the parser's reading and are not yet confirmed by a capture committed here: a verbatim
@@ -1693,9 +1693,11 @@ scanned; the raw captures hold titles and paths and stay out of the repository).
 `NotificationContainer`. Scrubbed shape (synthetic values):
 `{"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"1","itemID":"1001","type":1,
 "title":"Movie A","state":5,"metadataState":"processing","updatedAt":1760000001}}`. `sectionID` and
-`itemID` are STRINGS; `type` and `state` are integers; `metadataState` ("queued", "matching",
-"processing", "loading") and `mediaState` ("analyzing") appear on some frames only. `type`: 1 movie, 2
-show, 3 season, 4 episode, 10 track. `state` values seen: 2, 3, 4, 5.
+`itemID` are STRINGS; `type` and `state` are integers; `metadataState` ("created", "queued", "matching",
+"processing", "loading", "deleted") and `mediaState` ("analyzing", "thumbnailing") appear on some frames
+only. `type`: 1 movie, 2 show, 3 season, 4 episode, 10 track. `state` values seen: 0, 1, 2, 3, 4, 5, 9.
+`parentItemID` (and, on an episode, `rootItemID`) appear on a created frame and a delete only, never on
+the finished one.
 
 The sequence of one movie or show is `state` 5 + `metadataState` "processing", then 4 + "loading", then
 **5 with no `metadataState`: the finished frame, the last of its sequence**. So state 5 opens AND closes a
@@ -1703,22 +1705,41 @@ sequence (the first, before the item has metadata, is not "finished"). A season 
 ("queued"), 3 ("processing"), 4 ("loading") and a final 5, with its episodes (5, 4, 4, 5 each)
 interleaved; a music track is two state-5 frames, the first with `mediaState` "analyzing". The sequence
 is the same whether the item is new or only refreshed (the captures cannot tell them apart), so a
-"create" is "the item finished processing". **Deletion has NOT been observed** (no delete happened in any
-capture): the community-documented state 9 is kept as the delete value and is UNVERIFIED, as is the rest
-of the delete frame.
+"create" is "the item finished processing". An episode (captured 2026-12-04, a scan of a new show) runs
+state 0 and 1 (`metadataState` "created", then "processing"), with `mediaState` "analyzing" and
+"thumbnailing" frames between, then 4 ("loading") and a bare 5, and repeats loading frames and a bare 5 twice more: three
+bare state-5 frames for one add, so a consumer keys on `itemID`. The first bare 5 lands about 1 s after the
+scan starts. **A delete is state 9 with `metadataState` "deleted"**, captured for a show, a season and
+episodes (a season and a show delete are one frame each; an episode's names its `parentItemID` and
+`rootItemID`). A delete is not always a removal: episodes of an existing season were deleted under one `itemID`
+and added again under another a few seconds later. A movie's delete has NOT been captured.
 
 The parser keeps an entry only when `itemID`, `type` and `state` are present (numbers as numbers or
 numeric strings), `type` is 1 or 2, the `identifier`, when present, is the library plugin's and
-`state` is 5 with neither `metadataState` nor `mediaState` (created) or 9 (deleted, UNVERIFIED); every
-other frame is dropped. The community `NotificationContainer` envelope with an array is still read.
-An `itemID` is the item's `ratingKey` on that server, not a guid. The fixtures
-(`rust-modules/plex/src/plex/notify/fixtures.rs`) are this shape with synthetic titles and ids.
+`state` is 5 with neither `metadataState` nor `mediaState` (created) or 9 (deleted); every
+other frame is dropped. `type` is 1, 2 or 4 (a movie, a show, an episode). The community `NotificationContainer`
+envelope with an array is still read. An `itemID` is the item's `ratingKey` on that server, not a guid. The
+fixtures (`rust-modules/plex/src/plex/notify/fixtures.rs`) are this shape with synthetic titles and ids.
+
+**`activity` frames: CAPTURED** (the same 2026-12-04 scan). `event: activity` + `data:
+{"ActivityNotification":{"event":"started"|"updated"|"ended","uuid":...,"Activity":{"uuid","type",
+"cancellable","userID","title","subtitle","progress"}}}`, one object per frame. `progress` is -1 until the
+job reports, then 0 to 100. Types seen: `library.update.section` (the only one with a `Context`, on its end:
+`{"librarySectionID":"2"}`), `library.update.item.metadata`, `media.generate.intros` ("Detecting intros"),
+`media.generate.credits` ("Detecting Credits"), `media.generate.chapter.thumbs`, `media.generate.loudness`,
+`media.generate.voice.activity` and `provider.subscriptions.process`. **None of them carries an item key.**
+`media.generate.credits` runs per episode: its `subtitle` is the episode's title (the same text as its
+timeline frames' `title`), started at -1, updated at 75, ended at 100. `media.generate.intros` runs once
+per season batch: its `subtitle` is empty on start and end and the season's title on an update, and its
+updates came 1389 times in 26 s. An activity names its item
+by title text only, so a title is the join to a timeline entry. The parser keeps `media.generate.intros`
+and `media.generate.credits` (`ActivityKind`) and drops every other type.
 
 **Frame rates (measured, owner's server, 12 h).** `timeline`: 53 frames in 720 min = 0.07 per minute
 over the window, 7.6 per minute over the 7 minutes that had any; a scan arrives in bursts, the peak
 60 s window held 20 frames (all within one second, a 10-track music add) and a 36-frame season add held
 18 in its busiest minute. Idle is pings only: 6 per minute (4319 in 720 min), 2 bytes of data each.
-`filters=playing,timeline` costs 53 timeline + 4319 ping frames, 19 KB, in 12 h. **Without `filters`**
+`filters=playing,timeline` (before `activity` joined it) costs 53 timeline + 4319 ping frames, 19 KB, in 12 h. **Without `filters`**
 the same 12 h held 27 990 frames and 6.8 MB: `activity` 22 004 frames, mean 30.6 per minute over the
 window, 66.9 over its 329 active minutes, peak 215 in one minute and 62 in one second (437 bytes at most),
 plus `progress` 1 401, `status` 106, `account` 59, `reachability` 47 and `preference` 1. Filtering is what
