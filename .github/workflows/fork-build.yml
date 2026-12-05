@@ -1,0 +1,28 @@
+name: fork build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust-toolchain
+      - id: ndk
+        uses: ./.github/actions/webos-ndk
+      - name: Build the debug-flavor ipk
+        env:
+          WEBOS_SDK: ${{ steps.ndk.outputs.sdk-dir }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake
+          make -j"$(nproc)"
+          make ipk
+          ls -l pkg/*.ipk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plyn-ipk
+          path: pkg/*.ipk
+          if-no-files-found: error
