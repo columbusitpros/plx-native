@@ -55,28 +55,31 @@ fn over_video(player_route: bool, plane_bound: bool) -> bool {
     player_route || plane_bound
 }
 
-/// Where the viewer's settings put the toast: the shape `size` gives the state (the card while
-/// browsing and the pill over video by default), in that shape's state's corner.
-fn place_of(prefs: LibraryToastPrefs, video: bool) -> Place {
+/// Where the viewer's settings put the toast. `watching` is the player route, the one fact the store's
+/// Default grouping also reads: it picks the state's shape (the card while browsing and the pill while
+/// watching by default) and corner. `video` is the hardware plane under the frame (the player, or a
+/// trailer preview on a page): no glass there.
+fn place_of(prefs: LibraryToastPrefs, watching: bool, video: bool) -> Place {
     let shape = match prefs.size {
-        ToastSize::Default if video => Shape::Pill,
+        ToastSize::Default if watching => Shape::Pill,
         ToastSize::Default => Shape::Card,
         ToastSize::Card => Shape::Card,
         ToastSize::Pill => Shape::Pill,
     };
-    let corner = match if video { prefs.pill_corner } else { prefs.card_corner } {
+    let corner = match if watching { prefs.pill_corner } else { prefs.card_corner } {
         ToastCorner::TopLeft => Corner::TopLeft,
         ToastCorner::TopRight => Corner::TopRight,
         ToastCorner::BottomLeft => Corner::BottomLeft,
         ToastCorner::BottomRight => Corner::BottomRight,
     };
-    Place { shape, corner, video }
+    Place { shape, corner, video, bar: !watching }
 }
 
 /// One frame: take a toast the pump made ready, then step the widget. `true` when the toast changed
 /// what is on screen, so the loop owes a frame.
 pub(crate) fn update(app: &mut App, fr: &Frame, ready: bool) -> bool {
-    let video = over_video(matches!(app.route(), super::AppArg::Player), app.player.video_plane_bound);
+    let watching = matches!(app.route(), super::AppArg::Player);
+    let video = over_video(watching, app.player.video_plane_bound);
     let mut bridge = app.runtime.bridge(&mut app.bridge);
     #[cfg(feature = "devtriggers")]
     if demo::take() {
@@ -94,14 +97,14 @@ pub(crate) fn update(app: &mut App, fr: &Frame, ready: bool) -> bool {
     }
     // `libtoast` (a dev trigger) forces a shape: the simulator plays no video, so it has no route to read one from.
     let (place, held) = if let Some(shape) = app.scenarios.shots.libtoast_shape {
-        let video = shape == Shape::Pill;
-        (place_of(plx_media::route::library_toast(), video), false)
-    } else if video {
+        // The forced shape in its default place, whatever the settings say.
+        (if shape == Shape::Pill { Place::PILL } else { Place::CARD }, false)
+    } else if watching {
         // `fr.player` is set later in the frame (`publish_resources`), so here it still holds the value
         // `Frame::begin` gave it, `false`: the route is read directly.
-        (place_of(plx_media::route::library_toast(), true), bridge::player(&app.pages).is_some_and(|p| p.hud_up(&app.player.session, fr.now)))
+        (place_of(plx_media::route::library_toast(), true, video), bridge::player(&app.pages).is_some_and(|p| p.hud_up(&app.player.session, fr.now)))
     } else {
-        (place_of(plx_media::route::library_toast(), false), false)
+        (place_of(plx_media::route::library_toast(), false, video), false)
     };
     #[cfg(feature = "devtriggers")]
     demo::trace(ready, place.shape, held, app.library_toast.visible(), fr.now);
@@ -158,12 +161,14 @@ mod tests {
         use plx_plex::plex::session::{LibraryToastPrefs, ToastCorner, ToastSize};
         use plx_ui::library_toast::{Corner, Place, Shape};
         let d = LibraryToastPrefs::DEFAULT;
-        assert_eq!(super::place_of(d, false), Place::CARD);
-        assert_eq!(super::place_of(d, true), Place::PILL);
+        assert_eq!(super::place_of(d, false, false), Place::CARD);
+        assert_eq!(super::place_of(d, true, true), Place::PILL);
         let card = LibraryToastPrefs { size: ToastSize::Card, pill_corner: ToastCorner::TopLeft, ..d };
-        assert_eq!(super::place_of(card, true), Place { shape: Shape::Card, corner: Corner::TopLeft, video: true });
+        assert_eq!(super::place_of(card, true, true), Place { shape: Shape::Card, corner: Corner::TopLeft, video: true, bar: false });
         let pill = LibraryToastPrefs { size: ToastSize::Pill, card_corner: ToastCorner::BottomLeft, ..d };
-        assert_eq!(super::place_of(pill, false), Place { shape: Shape::Pill, corner: Corner::BottomLeft, video: false });
+        assert_eq!(super::place_of(pill, false, false), Place { shape: Shape::Pill, corner: Corner::BottomLeft, video: false, bar: true });
+        // A trailer preview on a page: browsing's shape and corner, under the tab track, drawn solid.
+        assert_eq!(super::place_of(d, false, true), Place { video: true, ..Place::CARD });
     }
 
     #[test]

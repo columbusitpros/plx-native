@@ -17,8 +17,8 @@
 //!
 //! **The viewer places it** ([`Place`], Settings > System > New in your library): either shape in
 //! either state, in any [`Corner`] of the safe area. A top corner stands [`BELOW_BAR`] under the tab
-//! track while browsing and on the safe margin over video. A card over video is drawn in the pill's
-//! solid material, never glass.
+//! track wherever the track is drawn ([`Place::bar`]: every page, a trailer preview's included) and on
+//! the safe margin in the player. A card over video is drawn in the pill's solid material, never glass.
 //!
 //! **Life is eight seconds, never under** ([`LIFE_S`]). A title that does not fit rests
 //! [`marquee::TOAST`]'s beat (1 s), scrolls once to its end at 80 px/s
@@ -91,20 +91,22 @@ pub enum Corner {
     BottomRight,
 }
 
-/// Where the toast stands and how it is drawn: its shape, its corner, and whether it is over video
-/// (no glass, no tab track, and it waits for the player's controls).
+/// Where the toast stands and how it is drawn: its shape, its corner, whether it is over video (no
+/// glass, and it waits for the player's controls) and whether the tab track is drawn (a top corner
+/// stands under it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
     pub shape: Shape,
     pub corner: Corner,
     pub video: bool,
+    pub bar: bool,
 }
 
 impl Place {
-    /// The default while browsing: the card, top right.
-    pub const CARD: Place = Place { shape: Shape::Card, corner: Corner::TopRight, video: false };
-    /// The default while watching: the pill, bottom right, over video.
-    pub const PILL: Place = Place { shape: Shape::Pill, corner: Corner::BottomRight, video: true };
+    /// The default while browsing: the card, top right, under the tab track.
+    pub const CARD: Place = Place { shape: Shape::Card, corner: Corner::TopRight, video: false, bar: true };
+    /// The default while watching: the pill, bottom right, in the player over video.
+    pub const PILL: Place = Place { shape: Shape::Pill, corner: Corner::BottomRight, video: true, bar: false };
 }
 
 /// What a toast says: its words and the poster's address.
@@ -156,9 +158,9 @@ fn corner_frame(place: Place, w: f32, h: f32) -> Rect {
         Corner::TopLeft | Corner::BottomLeft => MARGIN_X,
         Corner::TopRight | Corner::BottomRight => SCR_W - MARGIN_X - w,
     };
-    let y = match (place.corner, place.video) {
-        (Corner::TopLeft | Corner::TopRight, false) => widgets::TOP_BAR_BOTTOM + BELOW_BAR,
-        (Corner::TopLeft | Corner::TopRight, true) => MARGIN_Y,
+    let y = match (place.corner, place.bar) {
+        (Corner::TopLeft | Corner::TopRight, true) => widgets::TOP_BAR_BOTTOM + BELOW_BAR,
+        (Corner::TopLeft | Corner::TopRight, false) => MARGIN_Y,
         (Corner::BottomLeft | Corner::BottomRight, _) => SCR_H - MARGIN_Y - h,
     };
     Rect::new(x, y, w, h)
@@ -514,17 +516,17 @@ mod tests {
     }
 
     /// Each corner puts either shape against that corner of the safe area; a top corner sits under the
-    /// tab track while browsing and on the safe margin over video.
+    /// tab track wherever it is drawn (over a trailer preview too) and on the safe margin in the player.
     #[test]
     fn each_corner_stands_in_its_corner_of_the_safe_area() {
         for shape in [Shape::Card, Shape::Pill] {
-            for video in [false, true] {
-                let at = |corner| frames(Place { shape, corner, video }).frame;
+            for (video, bar) in [(false, true), (true, true), (true, false)] {
+                let at = |corner| frames(Place { shape, corner, video, bar }).frame;
                 let (tl, tr, bl, br) = (at(Corner::TopLeft), at(Corner::TopRight), at(Corner::BottomLeft), at(Corner::BottomRight));
                 assert_eq!((tl.x, bl.x), (MARGIN_X, MARGIN_X));
                 assert_eq!((tr.x + tr.w, br.x + br.w), (SCR_W - MARGIN_X, SCR_W - MARGIN_X));
                 assert_eq!((bl.y + bl.h, br.y + br.h), (SCR_H - MARGIN_Y, SCR_H - MARGIN_Y));
-                let top = if video { MARGIN_Y } else { widgets::TOP_BAR_BOTTOM + BELOW_BAR };
+                let top = if bar { widgets::TOP_BAR_BOTTOM + BELOW_BAR } else { MARGIN_Y };
                 assert_eq!((tl.y, tr.y), (top, top));
                 for f in [tl, tr, bl, br] {
                     assert!(crate::consts::inside_safe(f), "{shape:?} video={video}: {f:?}");

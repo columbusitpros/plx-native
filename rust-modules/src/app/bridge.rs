@@ -1807,6 +1807,7 @@ impl Bridge<'_> {
         next.preferences = (self.retained.seat_watch.restored == next.profile.seat()).then(|| session::ProfilePrefs {
             deck_press: Some(plx_media::route::deck_press()),
             under_posters: Some(plx_media::route::under_posters()),
+            library_toast: Some(plx_media::route::library_toast()),
             instant_dpad_seeking: Some(plx_media::route::instant_dpad_seeking()),
             playback_quality: Some(plx_media::route::quality()),
             subtitle_size: Some(plx_media::route::subtitle_size()),

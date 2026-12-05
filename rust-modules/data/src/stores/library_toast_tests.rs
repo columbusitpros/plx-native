@@ -409,3 +409,46 @@ fn all_announces_every_batch_of_a_show_during_playback() {
     r.wait(30);
     assert_eq!(r.toast(), Some(vec!["2".into()]));
 }
+
+#[test]
+fn turning_the_toast_off_drops_a_lookup_still_out() {
+    let mut r = rig();
+    r.add("1", LibraryKind::Movie, "Movie A");
+    r.wait(30);
+    let mut jobs = r.store.take_jobs();
+    let StoreJob::LibraryToast(job, port) = jobs.pop().expect("a lookup") else { panic!("not a toast lookup") };
+    r.grouping = None;
+    r.pump(0);
+    let rows = job.req.ids().iter().map(|id| PmsMovie { rk: id.clone(), ..Default::default() }).collect();
+    port.done(job.addr, LibraryToastAnswer(rows));
+    assert!(!r.pump(0), "the answer lands into nothing");
+    assert!(r.store.take_toast().is_none());
+}
+
+#[test]
+fn a_lookup_that_shows_nothing_spends_no_spacing_and_announces_no_show() {
+    let mut r = rig();
+    r.grouping = Some(ToastGrouping::Every30Min);
+    r.playing = true;
+    r.add("1", LibraryKind::Movie, "Movie A");
+    r.wait(30);
+    let mut jobs = r.store.take_jobs();
+    let StoreJob::LibraryToast(job, port) = jobs.pop().expect("a lookup") else { panic!("not a toast lookup") };
+    port.refused(job.addr);
+    r.pump(0);
+    r.add("2", LibraryKind::Movie, "Movie B");
+    r.wait(30);
+    assert_eq!(r.toast(), Some(vec!["2".into()]), "the refused lookup started no 30-minute wait");
+    r.grouping = Some(ToastGrouping::Default);
+    r.wait(30);
+    r.add_episode("3", "a");
+    r.wait(30);
+    let mut jobs = r.store.take_jobs();
+    let StoreJob::LibraryToast(job, port) = jobs.pop().expect("a lookup") else { panic!("not a toast lookup") };
+    port.done(job.addr, LibraryToastAnswer(Vec::new()));
+    r.pump(0);
+    r.wait(30);
+    r.add_episode("4", "a");
+    r.wait(30);
+    assert_eq!(r.toast(), Some(vec!["4".into()]), "show a was never announced, so its next episode is");
+}

@@ -236,7 +236,6 @@ fn the_declared_live_and_settings_facts_are_the_ones_main_has() {
         ("deck_press", Some(Confirm)),
         ("under_posters", Some(Confirm)),
         ("library_toast", Some(Optimistic)),
-        ("library_toast", Some(Optimistic)),
         ("subtitle_size", Some(Optimistic)),
         ("subtitle_position", Some(Optimistic)),
         ("hdr_overlay_brightness", Some(Optimistic)),

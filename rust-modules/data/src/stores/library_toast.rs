@@ -40,7 +40,9 @@
 //! during one playback ([`ToastInput::playing`]), one toast per show: an episode of a show already
 //! announced in that playback is dropped, and a playback's end forgets the shows. `Every30Min`
 //! spaces toasts [`SPACED_US`] apart, so a batch holds everything since the last; `All` announces
-//! every batch after the cool-down.
+//! every batch after the cool-down. The spacing and the shows a playback has announced count only
+//! a toast that landed: a lookup the runner refused or the server answered empty commits neither.
+//! Turning the toast off drops a lookup still out, so nothing shows after the switch.
 //!
 //! **The step emits, it never starts.** The toast's text and poster come from the server: a
 //! released batch becomes one [`StoreJob::LibraryToast`] reading the first [`LOOKUP`] items
@@ -250,6 +252,8 @@ struct Flight {
     sid: ServerId,
     total: usize,
     groups: Vec<ToastGroup>,
+    /// The shows this toast announces during a playback (`Default` grouping), committed when it lands.
+    shows: Vec<String>,
 }
 
 pub struct LibraryToastStore {
@@ -304,6 +308,10 @@ impl LibraryToastStore {
         if !input.playing {
             self.played_shows.clear();
         }
+        if input.grouping.is_none() {
+            self.flight = None;
+            self.ready = None;
+        }
         self.servers.retain(|s| qualifies(input, s.sid));
         for feed in std::mem::take(&mut self.inbox) {
             if !qualifies(input, feed.sid) {
@@ -340,9 +348,15 @@ impl LibraryToastStore {
             return false;
         }
         let Some(mail) = mail.filter(|m| m.gen == gen) else { return false };
-        let Flight { sid, total, groups, .. } = self.flight.take().expect("a flight was just read");
+        let Flight { sid, total, groups, shows, .. } = self.flight.take().expect("a flight was just read");
         if mail.items.is_empty() {
             return false;
+        }
+        self.last_toast_us = Some(self.now_us);
+        for r in shows {
+            if !self.played_shows.contains(&r) {
+                push_bounded(&mut self.played_shows, r);
+            }
         }
         self.ready = Some(Toast { sid, total, items: mail.items, groups });
         true
@@ -360,17 +374,22 @@ impl LibraryToastStore {
         let Some(server) = self.servers.iter_mut()
             .filter(|s| s.due(now, input.pass.contains(&s.sid)) && input.keys.key(s.sid).is_some())
             .min_by_key(|s| s.last_arrival_us) else { return };
+        let mut shows: Vec<String> = Vec::new();
         if input.playing && input.grouping == Some(ToastGrouping::Default) {
             let played = &self.played_shows;
+            let before = server.batch.len();
             server.batch.retain(|w| w.root_id.as_ref().is_none_or(|r| !played.contains(r)));
-            if server.batch.is_empty() {
+            if server.batch.len() < before {
+                // Items past the cap have no show to filter by: with some of the batch dropped they are not counted.
                 server.overflow = 0;
+            }
+            if server.batch.is_empty() {
                 return;
             }
             for w in &server.batch {
                 if let Some(r) = &w.root_id {
-                    if !self.played_shows.contains(r) {
-                        push_bounded(&mut self.played_shows, r.clone());
+                    if !shows.contains(r) {
+                        shows.push(r.clone());
                     }
                 }
             }
@@ -389,8 +408,7 @@ impl LibraryToastStore {
         self.next_gen = self.next_gen.checked_add(1).expect("toast generations exhausted");
         let gen = self.next_gen;
         self.adapter.fetch.claim(gen);
-        self.flight = Some(Flight { gen, sid, total, groups });
-        self.last_toast_us = Some(now);
+        self.flight = Some(Flight { gen, sid, total, groups, shows });
         self.jobs.push(StoreJob::LibraryToast(
             Job { addr: toast_addr(gen), req: LibraryToastReq { sid, key, ids } },
             LibraryToastPort(Arc::clone(&self.adapter)),
