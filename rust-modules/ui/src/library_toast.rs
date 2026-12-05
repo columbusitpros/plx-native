@@ -4,7 +4,7 @@
 //! `src/lab/toast.rs`, is the precedent). What it says and when it is announced are the data
 //! layer's (`plx_data::stores::library_toast`); this draws the words it is handed.
 //!
-//! **Two shapes, one per state.** While browsing it is a [`Shape::Card`], 596x232, its right edge on
+//! **Two shapes, one per state by default.** While browsing it is a [`Shape::Card`], 596x232, its right edge on
 //! the safe margin ([`MARGIN_X`]) and [`BELOW_BAR`] under the tab track: the poster, a label, the
 //! title and, when the words need one, a subline. It wears the tab track's glass in the chrome band
 //! ([`crate::hold_hint::glass_face`], the track's rim and lit edge at the fixed weight a surface
@@ -15,15 +15,20 @@
 //! framebuffer to refract, and glass is never drawn over video (`docs/liquid-glass.md`,
 //! `ui/CLAUDE.md` "Glass, dim and dither").
 //!
+//! **The viewer places it** ([`Place`], Settings > System > New in your library): either shape in
+//! either state, in any [`Corner`] of the safe area. A top corner stands [`BELOW_BAR`] under the tab
+//! track while browsing and on the safe margin over video. A card over video is drawn in the pill's
+//! solid material, never glass.
+//!
 //! **Life is eight seconds, never under** ([`LIFE_S`]). A title that does not fit rests
 //! [`marquee::TOAST`]'s beat (1 s), scrolls once to its end at 80 px/s
 //! ([`Marquee::reveal_once_at`]), rests the beat again and only then fades, so the whole title is
 //! read before the pop-up leaves. The title is never ellipsised. A label and a subline that do not
 //! fit are ellipsised: they are short in every shipped language and do not scroll.
 //!
-//! **The pill waits while the player's controls are up** ([`LibraryToast::step`]'s `held`): it
-//! would stand over the transport's own corner. Its life does not start until they are gone. A
-//! change of shape (the viewer started or left playback) starts the life again.
+//! **Over video the toast waits while the player's controls are up** ([`LibraryToast::step`]'s
+//! `held`): it would stand over the transport. Its life does not start until they are gone. A change
+//! of place (the viewer started or left playback) starts the life again.
 //!
 //! The fade is a [`Spring`] on [`popover::K_APPEAR`], the shared appear stiffness
 //! (`ui/CLAUDE.md` rule 4). The life is two readings of the frame clock subtracted
@@ -77,6 +82,31 @@ pub enum Shape {
     Pill,
 }
 
+/// A corner of the safe area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Corner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// Where the toast stands and how it is drawn: its shape, its corner, and whether it is over video
+/// (no glass, no tab track, and it waits for the player's controls).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub shape: Shape,
+    pub corner: Corner,
+    pub video: bool,
+}
+
+impl Place {
+    /// The default while browsing: the card, top right.
+    pub const CARD: Place = Place { shape: Shape::Card, corner: Corner::TopRight, video: false };
+    /// The default while watching: the pill, bottom right, over video.
+    pub const PILL: Place = Place { shape: Shape::Pill, corner: Corner::BottomRight, video: true };
+}
+
 /// What a toast says: its words and the poster's address.
 #[derive(Clone)]
 pub struct Text {
@@ -120,17 +150,31 @@ pub struct Frames {
     pub rad: f32,
 }
 
-/// The layout of `shape`.
-pub fn frames(shape: Shape) -> Frames {
-    match shape {
+/// The frame of a `w` x `h` toast at `place`'s corner.
+fn corner_frame(place: Place, w: f32, h: f32) -> Rect {
+    let x = match place.corner {
+        Corner::TopLeft | Corner::BottomLeft => MARGIN_X,
+        Corner::TopRight | Corner::BottomRight => SCR_W - MARGIN_X - w,
+    };
+    let y = match (place.corner, place.video) {
+        (Corner::TopLeft | Corner::TopRight, false) => widgets::TOP_BAR_BOTTOM + BELOW_BAR,
+        (Corner::TopLeft | Corner::TopRight, true) => MARGIN_Y,
+        (Corner::BottomLeft | Corner::BottomRight, _) => SCR_H - MARGIN_Y - h,
+    };
+    Rect::new(x, y, w, h)
+}
+
+/// The layout at `place`.
+pub fn frames(place: Place) -> Frames {
+    match place.shape {
         Shape::Card => {
-            let frame = Rect::new(SCR_W - MARGIN_X - CARD_W, widgets::TOP_BAR_BOTTOM + BELOW_BAR, CARD_W, CARD_H);
+            let frame = corner_frame(place, CARD_W, CARD_H);
             let poster = Rect::new(frame.x + CARD_PAD, frame.cy() - CARD_POSTER.1 * 0.5, CARD_POSTER.0, CARD_POSTER.1);
             let text_x = poster.x + poster.w + CARD_TEXT_GAP;
             Frames { frame, poster, text_x, text_w: frame.x + frame.w - CARD_RIGHT_PAD - text_x, rad: CARD_RAD }
         }
         Shape::Pill => {
-            let frame = Rect::new(SCR_W - MARGIN_X - PILL_W, SCR_H - MARGIN_Y - PILL_H, PILL_W, PILL_H);
+            let frame = corner_frame(place, PILL_W, PILL_H);
             let poster = Rect::new(frame.x + PILL_PAD, frame.cy() - PILL_POSTER.1 * 0.5, PILL_POSTER.0, PILL_POSTER.1);
             let text_x = poster.x + poster.w + PILL_TEXT_GAP;
             Frames { frame, poster, text_x, text_w: frame.x + frame.w - PILL_PAD - text_x, rad: PILL_H * 0.5 }
@@ -149,7 +193,7 @@ fn sizes(shape: Shape) -> (i32, i32) {
 /// The toast's state: what it says, how long it has stood, and its fade.
 pub struct LibraryToast {
     text: Option<Text>,
-    shape: Shape,
+    place: Place,
     /// The frame-clock reading (ms) the toast began to stand in `shape`; a pill that waits moves it forward.
     since: u32,
     /// The reading of the last step, to measure a wait.
@@ -167,7 +211,7 @@ impl Default for LibraryToast {
 
 impl LibraryToast {
     pub const fn new() -> Self {
-        Self { text: None, shape: Shape::Card, since: 0, last: 0, age: 0.0, fade: Spring::at(0.0) }
+        Self { text: None, place: Place::CARD, since: 0, last: 0, age: 0.0, fade: Spring::at(0.0) }
     }
 
     /// Announce `text` at frame-clock reading `now_ms`; one already standing is replaced and its life
@@ -192,7 +236,8 @@ impl LibraryToast {
             Shape::Card => &text.title,
             Shape::Pill => &text.pill_title,
         };
-        (measure.width(title, size, true) - frames(shape).text_w).max(0.0)
+        let text_w = frames(Place { shape, ..Place::CARD }).text_w;
+        (measure.width(title, size, true) - text_w).max(0.0)
     }
 
     /// Seconds a toast of `shape` stands: [`LIFE_S`], or longer when its title must scroll: the beat,
@@ -206,19 +251,21 @@ impl LibraryToast {
         LIFE_S.max(beat + travel / marquee::TOAST.speed + beat)
     }
 
-    /// Advance to frame-clock reading `now_ms` (`dt` seconds after the last) in `shape`. `held` is the player's controls being up: a pill waits
-    /// (fades out, its life not started) and a card ignores it. Returns whether pixels are moving (the
+    /// Advance to frame-clock reading `now_ms` (`dt` seconds after the last) at `place`. `held` is the
+    /// player's controls being up: over video the toast waits (fades out, its life not started);
+    /// while browsing it is ignored. Returns whether pixels are moving (the
     /// fade or the title's scroll), so the loop owes the toast a frame; a toast at rest asks only to be
     /// woken, so its end of life is not slept through.
-    pub fn step(&mut self, now_ms: u32, dt: f32, shape: Shape, held: bool, measure: &dyn Measure) -> bool {
+    pub fn step(&mut self, now_ms: u32, dt: f32, place: Place, held: bool, measure: &dyn Measure) -> bool {
         if self.text.is_none() {
             return false;
         }
-        if shape != self.shape {
-            self.shape = shape;
+        if place != self.place {
+            self.place = place;
             self.since = now_ms;
         }
-        let waiting = shape == Shape::Pill && held;
+        let shape = place.shape;
+        let waiting = place.video && held;
         if waiting {
             self.since = self.since.wrapping_add(now_ms.wrapping_sub(self.last));
         }
@@ -257,10 +304,9 @@ impl LibraryToast {
         if opacity <= 0.0 || plx_gfx::gfx::blur_source_pass() {
             return;
         }
-        let shape = self.shape;
-        let f = frames(shape);
-        match shape {
-            Shape::Card => {
+        let f = frames(self.place);
+        match self.place.shape {
+            Shape::Card if !self.place.video => {
                 let glass = widgets::Glass::DYNAMIC_BACKDROP.backdrop(
                     p,
                     f.frame,
@@ -278,7 +324,8 @@ impl LibraryToast {
                     );
                 }
             }
-            Shape::Pill => p.alpha(opacity).rect(f.frame, f.rad, theme::TOAST_PILL_TOP, theme::TOAST_PILL_BOT, 0.0),
+            // Over video, or the pill: the player panel's solid sheet.
+            _ => p.alpha(opacity).rect(f.frame, f.rad, theme::TOAST_PILL_TOP, theme::TOAST_PILL_BOT, 0.0),
         }
         let p = p.alpha(opacity);
         widgets::draw_card(p, f.poster, text.sid, &text.thumb, widgets::POSTER_RES, theme::STILL_RADIUS, false, 1.0);
@@ -286,7 +333,7 @@ impl LibraryToast {
     }
 
     fn draw_text(&self, p: Painter, text: &Text, f: Frames, measure: &dyn Measure) {
-        let shape = self.shape;
+        let shape = self.place.shape;
         let (label_sz, title_sz) = sizes(shape);
         let subline = match shape {
             Shape::Card => text.subline.as_deref(),
@@ -322,7 +369,7 @@ impl LibraryToast {
     /// The title: bold primary ink; one that overruns its column rests, scrolls once to its end and
     /// rests ([`marquee::TOAST`]).
     fn draw_title(&self, p: Painter, text: &Text, size: i32, line: Rect, measure: &dyn Measure) {
-        let title = match self.shape {
+        let title = match self.place.shape {
             Shape::Card => &text.title,
             Shape::Pill => &text.pill_title,
         };
@@ -358,11 +405,11 @@ mod tests {
     }
 
     /// Steps `t` for `frames` frames of 1/60 s from `clock`, which it advances: the frame clock is whole ms.
-    fn run(t: &mut LibraryToast, clock: &mut u32, frames: u32, shape: Shape, held: bool) -> bool {
+    fn run(t: &mut LibraryToast, clock: &mut u32, frames: u32, place: Place, held: bool) -> bool {
         let mut moved = false;
         for _ in 0..frames {
             *clock = clock.wrapping_add(1000 / 60);
-            moved = t.step(*clock, 1.0 / 60.0, shape, held, &FixtureMeasure);
+            moved = t.step(*clock, 1.0 / 60.0, place, held, &FixtureMeasure);
         }
         moved
     }
@@ -370,7 +417,7 @@ mod tests {
     /// The card stands on the safe margin, a rung under the tab track, and its text column is inside it.
     #[test]
     fn the_card_stands_on_the_safe_margin_under_the_tab_track() {
-        let f = frames(Shape::Card);
+        let f = frames(Place::CARD);
         assert_eq!((f.frame.w, f.frame.h), (596.0, 232.0));
         assert_eq!(f.frame.x + f.frame.w, SCR_W - MARGIN_X);
         assert_eq!(f.frame.y, widgets::TOP_BAR_BOTTOM + 16.0);
@@ -384,7 +431,7 @@ mod tests {
     /// so a larger card cannot pass unremarked.
     #[test]
     fn the_cards_blur_region_is_within_five_percent_of_the_budget() {
-        let f = frames(Shape::Card).frame;
+        let f = frames(Place::CARD).frame;
         let reg = plx_gfx::gfx::blur_region(f.x, f.y, f.w, f.h);
         let area = reg[2] * reg[3];
         assert!(
@@ -397,7 +444,7 @@ mod tests {
     /// The pill stands in the lower right corner of the safe area.
     #[test]
     fn the_pill_stands_in_the_lower_right_inside_the_safe_area() {
-        let f = frames(Shape::Pill);
+        let f = frames(Place::PILL);
         assert_eq!((f.frame.w, f.frame.h), (560.0, 104.0));
         assert!(crate::consts::inside_safe(f.frame));
         assert_eq!(f.frame.x + f.frame.w, SCR_W - MARGIN_X);
@@ -412,7 +459,7 @@ mod tests {
         let short = toast("Up");
         assert_eq!(short.life(Shape::Card, &m), LIFE_S);
         let long = toast(&"W".repeat(60));
-        let travel = m.width(&long.text.as_ref().unwrap().title, theme::size::TITLE, true) - frames(Shape::Card).text_w;
+        let travel = m.width(&long.text.as_ref().unwrap().title, theme::size::TITLE, true) - frames(Place::CARD).text_w;
         assert!(travel > 400.0, "the fixture: the title is far wider than its column");
         assert_eq!(long.life(Shape::Card, &m), 1.0 + travel / 80.0 + 1.0);
         let barely = toast(&"W".repeat(20));
@@ -423,26 +470,26 @@ mod tests {
     #[test]
     fn the_toast_fades_in_stands_eight_seconds_and_goes() {
         let (mut t, mut clock) = (toast("Up"), 0);
-        run(&mut t, &mut clock, 60, Shape::Card, false);
+        run(&mut t, &mut clock, 60, Place::CARD, false);
         assert!(t.opacity() > 0.99, "after a second it is fully in");
-        run(&mut t, &mut clock, 6 * 60, Shape::Card, false);
+        run(&mut t, &mut clock, 6 * 60, Place::CARD, false);
         assert!(t.visible() && t.opacity() > 0.99, "and holds until the eighth second");
-        assert!(!run(&mut t, &mut clock, 1, Shape::Card, false), "a toast at rest moves nothing, so asks for no frame");
-        run(&mut t, &mut clock, 60 + 90, Shape::Card, false);
+        assert!(!run(&mut t, &mut clock, 1, Place::CARD, false), "a toast at rest moves nothing, so asks for no frame");
+        run(&mut t, &mut clock, 60 + 90, Place::CARD, false);
         assert!(!t.visible(), "then it fades and is removed");
-        assert!(!run(&mut t, &mut clock, 1, Shape::Card, false), "and a removed toast asks for no frame");
+        assert!(!run(&mut t, &mut clock, 1, Place::CARD, false), "and a removed toast asks for no frame");
     }
 
-    /// The pill waits while the player's controls are up, its life not begun; the card does not.
+    /// Over video the toast waits while the player's controls are up, its life not begun; browsing it does not.
     #[test]
-    fn the_pill_waits_for_the_player_controls_and_the_card_does_not() {
+    fn over_video_the_toast_waits_for_the_player_controls_and_browsing_it_does_not() {
         let (mut pill, mut clock) = (toast("Up"), 0);
-        run(&mut pill, &mut clock, 600, Shape::Pill, true);
+        run(&mut pill, &mut clock, 600, Place::PILL, true);
         assert!(pill.visible() && pill.opacity() < 0.01, "ten seconds held: nothing shown, nothing spent");
-        run(&mut pill, &mut clock, 4 * 60, Shape::Pill, false);
+        run(&mut pill, &mut clock, 4 * 60, Place::PILL, false);
         assert!(pill.visible() && pill.opacity() > 0.99, "released, it shows and has not spent the wait");
         let (mut card, mut clock) = (toast("Up"), 0);
-        run(&mut card, &mut clock, 60, Shape::Card, true);
+        run(&mut card, &mut clock, 60, Place::CARD, true);
         assert!(card.opacity() > 0.99);
     }
 
@@ -450,8 +497,8 @@ mod tests {
     #[test]
     fn a_change_of_shape_starts_the_life_again() {
         let (mut t, mut clock) = (toast("Up"), 0);
-        run(&mut t, &mut clock, 4 * 60, Shape::Card, false);
-        run(&mut t, &mut clock, 1 + 3 * 60, Shape::Pill, false);
+        run(&mut t, &mut clock, 4 * 60, Place::CARD, false);
+        run(&mut t, &mut clock, 1 + 3 * 60, Place::PILL, false);
         assert!(t.visible() && t.opacity() > 0.99);
     }
 
@@ -461,9 +508,29 @@ mod tests {
         let mut t = LibraryToast::new();
         let mut clock = u32::MAX - 1500;
         t.show(text("Up"), clock);
-        run(&mut t, &mut clock, 3 * 60, Shape::Card, false);
+        run(&mut t, &mut clock, 3 * 60, Place::CARD, false);
         assert!(clock < 3000, "the fixture: the clock wrapped");
         assert!(t.visible() && t.opacity() > 0.99);
+    }
+
+    /// Each corner puts either shape against that corner of the safe area; a top corner sits under the
+    /// tab track while browsing and on the safe margin over video.
+    #[test]
+    fn each_corner_stands_in_its_corner_of_the_safe_area() {
+        for shape in [Shape::Card, Shape::Pill] {
+            for video in [false, true] {
+                let at = |corner| frames(Place { shape, corner, video }).frame;
+                let (tl, tr, bl, br) = (at(Corner::TopLeft), at(Corner::TopRight), at(Corner::BottomLeft), at(Corner::BottomRight));
+                assert_eq!((tl.x, bl.x), (MARGIN_X, MARGIN_X));
+                assert_eq!((tr.x + tr.w, br.x + br.w), (SCR_W - MARGIN_X, SCR_W - MARGIN_X));
+                assert_eq!((bl.y + bl.h, br.y + br.h), (SCR_H - MARGIN_Y, SCR_H - MARGIN_Y));
+                let top = if video { MARGIN_Y } else { widgets::TOP_BAR_BOTTOM + BELOW_BAR };
+                assert_eq!((tl.y, tr.y), (top, top));
+                for f in [tl, tr, bl, br] {
+                    assert!(crate::consts::inside_safe(f), "{shape:?} video={video}: {f:?}");
+                }
+            }
+        }
     }
 
     /// A server's title with a NUL in it still reads.

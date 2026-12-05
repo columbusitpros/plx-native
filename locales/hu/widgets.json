@@ -262,5 +262,16 @@
   "widgets.live.next_at": "Következik: {time}",
   "widgets.live.entry_none": "Nincs {number} csatorna",
   "widgets.live.entry_more": "+{count} további · ▲ ▼ a görgetéshez",
-  "widgets.live.playing": "Játszik"
+  "widgets.live.playing": "Játszik",
+  "widgets.library_toast.now_in_plex": "Új a Plexben",
+  "widgets.library_toast.new_episode": "Új epizód · {season}. évad {episode}. rész",
+  "widgets.library_toast.new_episodes": {
+    "one": "{count} új epizód",
+    "other": "{count} új epizód"
+  },
+  "widgets.library_toast.new_items": {
+    "one": "{count} új elem",
+    "other": "{count} új elem"
+  },
+  "widgets.library_toast.season": "{number}. évad"
 }

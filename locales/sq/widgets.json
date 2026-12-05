@@ -262,5 +262,16 @@
   "widgets.live.next_at": "Në vijim në {time}",
   "widgets.live.entry_none": "Nuk ka kanal {number}",
   "widgets.live.entry_more": "+{count} të tjerë · ▲ ▼ për të lëvizur",
-  "widgets.live.playing": "Po luhet"
+  "widgets.live.playing": "Po luhet",
+  "widgets.library_toast.now_in_plex": "E re në Plex",
+  "widgets.library_toast.new_episode": "Episod i ri · S{season} E{episode}",
+  "widgets.library_toast.new_episodes": {
+    "one": "{count} episod i ri",
+    "other": "{count} episode të reja"
+  },
+  "widgets.library_toast.new_items": {
+    "one": "{count} element i ri",
+    "other": "{count} elemente të reja"
+  },
+  "widgets.library_toast.season": "Sezoni {number}"
 }

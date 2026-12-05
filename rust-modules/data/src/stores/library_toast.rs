@@ -35,6 +35,13 @@
 //! not announced. A movie's added frame has not been captured, only a show's and an episode's;
 //! a movie is treated alike.
 //!
+//! **The viewer's settings** ([`ToastInput::grouping`], Settings > System > New in your library):
+//! with the toast off nothing is kept. `Default` grouping announces each batch while browsing and,
+//! during one playback ([`ToastInput::playing`]), one toast per show: an episode of a show already
+//! announced in that playback is dropped, and a playback's end forgets the shows. `Every30Min`
+//! spaces toasts [`SPACED_US`] apart, so a batch holds everything since the last; `All` announces
+//! every batch after the cool-down.
+//!
 //! **The step emits, it never starts.** The toast's text and poster come from the server: a
 //! released batch becomes one [`StoreJob::LibraryToast`] reading the first [`LOOKUP`] items
 //! (`/library/metadata/{id}`), the answer lands in this store's mailbox and [`Toast`] is what
@@ -48,6 +55,7 @@ use crate::pms::{parse_item, PmsMovie};
 use plx_machine::job::{Job, Port};
 use plx_machine::machine::{Addr, MachineId, RequestId};
 use plx_plex::plex::notify::{ActivityEntry, ActivityKind, ActivityPhase, LibraryEntry, LibraryKind, LibraryState};
+use plx_plex::plex::session::ToastGrouping;
 use plx_plex::plex::{Client, ClientKey, ClientKeys, ServerId};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
@@ -55,6 +63,9 @@ use std::sync::Arc;
 /// How long a server's feed must bring no new item before its batch is announced, and the least
 /// spacing between two toasts: 30 s.
 pub const COOL_DOWN_US: u64 = 30_000_000;
+
+/// The least spacing between two toasts under `Every30Min` grouping: 30 min.
+pub const SPACED_US: u64 = 1_800_000_000;
 
 /// The longest a server's batch waits for its feed to go quiet, counted from its first item: 2 min.
 pub const MAX_BATCH_US: u64 = 120_000_000;
@@ -87,6 +98,10 @@ pub struct ToastInput<'a> {
     pub pass: &'a [ServerId],
     /// Microseconds since the last pump.
     pub dt_us: u32,
+    /// The viewer's grouping, `None` with the toast off.
+    pub grouping: Option<ToastGrouping>,
+    /// A video is playing (the player is the route).
+    pub playing: bool,
 }
 
 /// One announcement: what a widget draws.
@@ -245,6 +260,8 @@ pub struct LibraryToastStore {
     inbox: Vec<NotifyFeed>,
     flight: Option<Flight>,
     ready: Option<Toast>,
+    /// The shows (`rootItemID`) announced during the current playback, under `Default` grouping.
+    played_shows: Vec<String>,
     next_gen: u32,
     adapter: Arc<LibraryToastAdapter>,
     jobs: Vec<StoreJob>,
@@ -253,7 +270,7 @@ pub struct LibraryToastStore {
 impl Default for LibraryToastStore {
     fn default() -> Self {
         Self { now_us: 0, last_toast_us: None, servers: Vec::new(), inbox: Vec::new(), flight: None,
-            ready: None, next_gen: 0, adapter: Arc::default(), jobs: Vec::new() }
+            ready: None, played_shows: Vec::new(), next_gen: 0, adapter: Arc::default(), jobs: Vec::new() }
     }
 }
 
@@ -284,6 +301,9 @@ impl LibraryToastStore {
         self.now_us += u64::from(input.dt_us);
         let now = self.now_us;
         let landed = self.land(gate);
+        if !input.playing {
+            self.played_shows.clear();
+        }
         self.servers.retain(|s| qualifies(input, s.sid));
         for feed in std::mem::take(&mut self.inbox) {
             if !qualifies(input, feed.sid) {
@@ -332,13 +352,29 @@ impl LibraryToastStore {
     /// still cooling down.
     fn release(&mut self, input: &ToastInput<'_>) {
         let now = self.now_us;
+        let spacing = if input.grouping == Some(ToastGrouping::Every30Min) { SPACED_US } else { COOL_DOWN_US };
         if self.flight.is_some() || self.ready.is_some()
-            || self.last_toast_us.is_some_and(|at| now - at < COOL_DOWN_US) {
+            || self.last_toast_us.is_some_and(|at| now - at < spacing) {
             return;
         }
         let Some(server) = self.servers.iter_mut()
             .filter(|s| s.due(now, input.pass.contains(&s.sid)) && input.keys.key(s.sid).is_some())
             .min_by_key(|s| s.last_arrival_us) else { return };
+        if input.playing && input.grouping == Some(ToastGrouping::Default) {
+            let played = &self.played_shows;
+            server.batch.retain(|w| w.root_id.as_ref().is_none_or(|r| !played.contains(r)));
+            if server.batch.is_empty() {
+                server.overflow = 0;
+                return;
+            }
+            for w in &server.batch {
+                if let Some(r) = &w.root_id {
+                    if !self.played_shows.contains(r) {
+                        push_bounded(&mut self.played_shows, r.clone());
+                    }
+                }
+            }
+        }
         let (sid, key) = (server.sid, input.keys.key(server.sid).expect("filtered above"));
         let total = server.batch.len() + std::mem::take(&mut server.overflow);
         let ids: Vec<String> = server.batch.iter().take(LOOKUP).map(|w| w.id.clone()).collect();
@@ -367,9 +403,9 @@ impl LibraryToastStore {
     }
 }
 
-/// Does `sid`'s feed belong to a toast: the profile is the admin and the account owns the server?
+/// Does `sid`'s feed belong to a toast: the toast is on, the profile is the admin and the account owns the server?
 fn qualifies(input: &ToastInput<'_>, sid: ServerId) -> bool {
-    input.admin && input.keys.key(sid).is_some()
+    input.grouping.is_some() && input.admin && input.keys.key(sid).is_some()
         && input.keys.facts(sid).and_then(|f| f.described).is_some_and(|f| f.owned)
 }
 

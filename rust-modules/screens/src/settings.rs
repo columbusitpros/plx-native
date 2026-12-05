@@ -496,6 +496,7 @@ fn mount_page(
         SettingsPage::Contribute => Box::new(super::legal::DocumentPage::contribute(entry)),
         SettingsPage::Playback => Box::new(super::preferences::PreferencesPage::new(entry, super::preferences::Kind::Playback, &cx.views.inputs)),
         SettingsPage::AudioSubtitles => Box::new(super::preferences::PreferencesPage::new(entry, super::preferences::Kind::AudioSubtitles, &cx.views.inputs)),
+        SettingsPage::LibraryToast => Box::new(super::preferences::PreferencesPage::new(entry, super::preferences::Kind::LibraryToast, &cx.views.inputs)),
         SettingsPage::Legal => Box::new(super::legal::LegalIndex::new(entry)),
         SettingsPage::About => Box::new(super::legal::DocumentPage::about(entry)),
         SettingsPage::Document(i) => Box::new(super::legal::DocumentPage::legal(entry, i)),
@@ -1093,6 +1094,8 @@ enum RootId {
     AutoSignIn,
     DetailAutoplay,
     Resolution,
+    /// New in your library: the server owner's page for the "now in Plex" toast.
+    LibraryToast,
     /// One server's switch. Its key is [`PLAINTEXT_KEY_BASE`] plus its position in the section
     /// ([`root_form`] assigns it); its identity is the machine, so a rebuild keeps the row.
     Plaintext(ServerMachineId),
@@ -1123,6 +1126,7 @@ impl FormId for RootId {
             RootId::UnderPosters => 11,
             RootId::LibraryOrder => 13,
             RootId::Diagnostics => 12,
+            RootId::LibraryToast => 14,
             // the base; `root_form` adds the position (`item_keyed`)
             RootId::Plaintext(_) => PLAINTEXT_KEY_BASE,
         })
@@ -1138,6 +1142,7 @@ impl FormId for RootId {
             RootId::AutoSignIn => "auto_sign_in",
             RootId::DetailAutoplay => "detail_autoplay",
             RootId::Resolution => "resolution",
+            RootId::LibraryToast => "library_toast",
             // one row per server, so no one name fits them all: the position names each (`row.<i>`)
             RootId::Plaintext(_) => return None,
             RootId::Privacy => "privacy",
@@ -1202,6 +1207,9 @@ struct RootState {
     /// one, so every other root's digest is unchanged.
     plaintext: Vec<bool>,
     trace: plx_os::playback_trace::Status,
+    /// The New in your library row's switch while the row is offered (the server owner), else
+    /// `None`. Written to the canon only when offered, so every other root's digest is unchanged.
+    library_toast: Option<bool>,
 }
 
 impl LogicalState for RootState {
@@ -1215,6 +1223,7 @@ impl LogicalState for RootState {
         }
         if self.trace != plx_os::playback_trace::Status::Off { w.u8(0xd1).u8(self.trace as u8); }
         if self.detail_autoplay == plx_plex::plex::session::DetailAutoplay::ThemeMusic { w.u8(0xd2); }
+        if let Some(on) = self.library_toast { w.u8(0xd3).bool(on); }
         if !self.plaintext.is_empty() {
             w.u32(self.plaintext.len() as u32);
             for &on in &self.plaintext {
@@ -1272,6 +1281,10 @@ struct RootInputs {
     under_posters: plx_plex::plex::session::UnderPosters,
     /// The Library order row's value ("Server order", "Anime first"), read from the Browse publication.
     library_order: String,
+    /// The New in your library row: `Some(on)` for the server owner (`ScreenInputs::server_owner`),
+    /// `None` hides it. A profile switch away from the owner removes it, and focus on it falls to the
+    /// next row (`FormTable::set`).
+    library_toast: Option<bool>,
     /// Unencrypted-connection switches, in row order — empty when signed out or when nobody has
     /// an answered/offered plaintext question.
     plaintext: Vec<PlaintextRowInput>,
@@ -1311,6 +1324,7 @@ fn sentence_for(id: Option<&RootId>) -> Cow<'static, str> {
         Some(RootId::AutoSignIn) => Cow::Borrowed(msg::settings_auto_sign_in_detail()),
         Some(RootId::DetailAutoplay) => Cow::Borrowed(msg::settings_detail_autoplay_detail()),
         Some(RootId::Resolution) => Cow::Borrowed(msg::settings_resolution_detail()),
+        Some(RootId::LibraryToast) => Cow::Borrowed(msg::settings_library_toast_detail()),
         Some(RootId::Privacy) => Cow::Borrowed(msg::settings_privacy_detail()),
         Some(RootId::Diagnostics) => Cow::Borrowed(msg::settings_diagnostics_detail()),
         Some(RootId::Legal) => Cow::Borrowed(msg::settings_legal_detail()),
@@ -1407,6 +1421,15 @@ fn root_form(inputs: &RootInputs) -> Form<RootId, Action, SettingsPage> {
             Row::new(plx_os::i18n::msg::settings_resolution_title())
                 .value(super::preferences::resolution_label(inputs.resolution))
                 .chevron(true),
+        )
+        .item_if(
+            signed_in && inputs.library_toast.is_some(),
+            RootId::LibraryToast,
+            RowKind::Nav(SettingsPage::LibraryToast),
+            Action::Door,
+            Row::new(plx_os::i18n::msg::settings_library_toast_title())
+                .value(super::preferences::toast_on_label(inputs.library_toast.unwrap_or(false)))
+                .chevron(true),
         );
     let has_plaintext = signed_in && !inputs.plaintext.is_empty();
     let mut plaintext = FormSection::new(plx_os::i18n::msg::settings_plaintext_section()).visible(has_plaintext);
@@ -1488,6 +1511,7 @@ impl RootPage {
                 under_posters: plx_plex::plex::session::UnderPosters::DEFAULT,
                 plaintext: Vec::new(),
                 trace: plx_os::playback_trace::Status::Off,
+                library_toast: None,
             },
         };
         s.rebuild(directory);
@@ -1516,12 +1540,14 @@ impl RootPage {
         self.state.detail_autoplay = detail_autoplay;
         self.state.language = self.inputs.install_language;
         self.state.under_posters = self.inputs.preference::<plx_plex::plex::session::UnderPostersPref>();
+        self.state.library_toast = self.toast_offered();
         let plaintext = if signed_in { self.plaintext_inputs() } else { Vec::new() };
         let form = root_form(&RootInputs {
             trace: self.state.trace,
             signed_in, multi_user, library_count: directory.pinned_count() as i64,
             auto_sign_in, detail_autoplay, resolution, resolution_offered, language: self.state.language,
             under_posters: self.state.under_posters, library_order: library_order::root_value(directory), plaintext,
+            library_toast: self.state.library_toast,
         });
         let keep = self.form.selected_id().cloned();
         self.form.set(form, keep.as_ref());
@@ -1530,6 +1556,11 @@ impl RootPage {
             self.state.sel = key;
         }
         self.follow.follow(&sentence_for(self.form.selected_id()));
+    }
+
+    /// The New in your library row's switch, offered to the server owner only.
+    fn toast_offered(&self) -> Option<bool> {
+        self.inputs.server_owner.then(|| self.inputs.preference::<plx_plex::plex::session::LibraryToastPref>().on)
     }
 
     /// **Unencrypted connections**: one input per server the signed-in account answered
@@ -1716,7 +1747,8 @@ impl Machine<InnerHost> for RootPage {
                 let mut landed = self.session_watch != Some(key)
                     || self.state.language != self.inputs.install_language
                     || self.state.under_posters != self.inputs.preference::<plx_plex::plex::session::UnderPostersPref>()
-                    || self.state.detail_autoplay != self.inputs.preference::<plx_plex::plex::session::DetailAutoplayPref>();
+                    || self.state.detail_autoplay != self.inputs.preference::<plx_plex::plex::session::DetailAutoplayPref>()
+                    || self.state.library_toast != self.toast_offered();
                 self.session_watch = Some(key);
                 if let Some((value, ticket)) = &self.pending_auto {
                     if self.auto_receipt.is_none() {

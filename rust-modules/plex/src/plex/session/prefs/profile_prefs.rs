@@ -40,11 +40,11 @@
 use super::{
     Fallback, Parse, ProfileKeyed, ProfileRecords, Preferences, Row, Scope, Setting, SettingsWrite,
     IntroSkipPref, CreditsSkipPref, DetailAutoplayPref, DolbyVisionModePref, InstantDpadSeekingPref, UriEnginePref, AudioEnhancementsPref, DeckPressPref, DirectPlayModePref, HdrOverlayBrightnessPref, NextEpisodeModePref, QualityPref, SkipIntervalPref,
-    HudSelectionPref, SubtitlePositionPref, SubtitleSizePref, SubtitleTonePref, TrailerAutoplayPref, HudEndTimePref, UnderPostersPref,
+    HudSelectionPref, SubtitlePositionPref, SubtitleSizePref, SubtitleTonePref, TrailerAutoplayPref, HudEndTimePref, UnderPostersPref, LibraryToastPref,
 };
 use crate::plex::session::{
     DetailAutoplay, MarkerSkipMode, DolbyVisionMode, InstantDpadSeeking, UriEngine, DeckPress, DirectPlayMode, HdrOverlayBrightness, NextEpisodeMode, PlaybackQuality, Seat, Session, SkipInterval, SubtitlePosition,
-    SubtitleSize, SubtitleTone, UnderPosters,
+    SubtitleSize, SubtitleTone, UnderPosters, LibraryToastPrefs,
 };
 use crate::plex::AudioEnhancements;
 use serde::{Deserialize, Serialize};
@@ -83,6 +83,8 @@ pub struct ProfilePrefs {
     pub deck_press: Option<DeckPress>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "super::de_soft_opt")]
     pub under_posters: Option<UnderPosters>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "super::de_soft_opt")]
+    pub library_toast: Option<LibraryToastPrefs>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "super::de_soft_opt")]
     pub audio_enhancements: Option<AudioEnhancements>,
     /// Hero trailer autoplay (P1c). An absent value reads the legacy key, which itself reads ON when
@@ -187,6 +189,7 @@ profile_setting!(
     CreditsSkipPref = credits_skip,
     DeckPressPref = deck_press,
     UnderPostersPref = under_posters,
+    LibraryToastPref = library_toast,
     AudioEnhancementsPref = audio_enhancements,
     TrailerAutoplayPref = trailer_autoplay,
     HudEndTimePref = hud_end_time,
@@ -281,7 +284,7 @@ pub(crate) fn fill_absent(dest: &mut ProfilePrefs, src: &ProfilePrefs) {
     let ProfilePrefs {
         playback_quality, direct_play_mode, subtitle_tone, subtitle_size, subtitle_position,
         hdr_overlay_brightness, next_episode_mode, skip_interval, instant_dpad_seeking, uri_engine,
-        dolby_vision_mode, intro_skip, credits_skip, deck_press, under_posters, audio_enhancements,
+        dolby_vision_mode, intro_skip, credits_skip, deck_press, under_posters, library_toast, audio_enhancements,
         trailer_autoplay, detail_autoplay, hud_end_time, hud_selection,
     } = src;
     macro_rules! keep {
@@ -292,7 +295,7 @@ pub(crate) fn fill_absent(dest: &mut ProfilePrefs, src: &ProfilePrefs) {
     keep!(
         playback_quality, direct_play_mode, subtitle_tone, subtitle_size, subtitle_position,
         hdr_overlay_brightness, next_episode_mode, skip_interval, instant_dpad_seeking, uri_engine,
-        dolby_vision_mode, intro_skip, credits_skip, deck_press, under_posters, audio_enhancements,
+        dolby_vision_mode, intro_skip, credits_skip, deck_press, under_posters, library_toast, audio_enhancements,
         trailer_autoplay, detail_autoplay, hud_end_time, hud_selection,
     );
 }

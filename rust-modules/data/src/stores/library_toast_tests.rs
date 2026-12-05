@@ -12,6 +12,8 @@ struct Rig {
     keys: ClientKeys,
     admin: bool,
     pass: Vec<ServerId>,
+    grouping: Option<ToastGrouping>,
+    playing: bool,
 }
 
 fn sid(raw: u16) -> ServerId {
@@ -19,7 +21,7 @@ fn sid(raw: u16) -> ServerId {
 }
 
 fn rig() -> Rig {
-    Rig { store: Default::default(), gate: Gate::default(), keys: owned(&[1]), admin: true, pass: Vec::new() }
+    Rig { store: Default::default(), gate: Gate::default(), keys: owned(&[1]), admin: true, pass: Vec::new(), grouping: Some(ToastGrouping::Default), playing: false }
 }
 
 /// Servers `raws`, each owned by this account.
@@ -31,7 +33,7 @@ fn owned(raws: &[u16]) -> ClientKeys {
 impl Rig {
     /// One pump of `us` microseconds.
     fn pump(&mut self, us: u64) -> bool {
-        let input = ToastInput { keys: &self.keys, admin: self.admin, pass: &self.pass, dt_us: us as u32 };
+        let input = ToastInput { keys: &self.keys, admin: self.admin, pass: &self.pass, dt_us: us as u32, grouping: self.grouping, playing: self.playing };
         self.store.pump(&self.gate, &input)
     }
 
@@ -61,6 +63,22 @@ impl Rig {
         let rows = job.req.ids().iter().map(|id| PmsMovie { rk: id.clone(), title: format!("Title {id}"), ..Default::default() }).collect();
         port.done(job.addr, LibraryToastAnswer(rows));
         Some(job.req.ids().to_vec())
+    }
+}
+
+impl Rig {
+    /// An episode of show `root` the server added.
+    fn add_episode(&mut self, id: &str, root: &str) {
+        let added = LibraryEntry { parent_id: Some(format!("{root}-s1")), root_id: Some(root.into()), ..entry(id, LibraryKind::Episode, LibraryState::Added, "") };
+        self.feed(1, vec![added, entry(id, LibraryKind::Episode, LibraryState::Created, &format!("Show {root} {id}"))], vec![]);
+    }
+
+    /// Release, look up and land a toast; its ids.
+    fn toast(&mut self) -> Option<Vec<String>> {
+        let ids = self.lookup()?;
+        self.pump(0);
+        self.store.take_toast().expect("the lookup lands");
+        Some(ids)
     }
 }
 
@@ -316,4 +334,78 @@ fn a_feed_that_never_goes_quiet_is_announced_two_minutes_after_its_first_item() 
     assert_eq!(ids.len(), 8, "the first 8 of the 12 are looked up");
     r.pump(0);
     assert_eq!(r.store.take_toast().map(|t| t.total), Some(12));
+}
+
+#[test]
+fn with_the_toast_off_nothing_is_kept_or_announced() {
+    let mut r = rig();
+    r.grouping = None;
+    r.add("1", LibraryKind::Movie, "Movie A");
+    r.wait(30);
+    assert_eq!(r.lookup(), None);
+    r.grouping = Some(ToastGrouping::Default);
+    r.wait(30);
+    assert_eq!(r.lookup(), None, "an item that arrived while off is not held for later");
+}
+
+#[test]
+fn default_grouping_announces_one_toast_per_show_during_one_playback() {
+    let mut r = rig();
+    r.playing = true;
+    r.add_episode("1", "a");
+    r.wait(30);
+    assert_eq!(r.toast(), Some(vec!["1".into()]));
+    r.add_episode("2", "a");
+    r.add_episode("3", "b");
+    r.wait(30);
+    assert_eq!(r.toast(), Some(vec!["3".into()]), "show a was announced in this playback");
+    r.add_episode("4", "a");
+    r.wait(30);
+    assert_eq!(r.lookup(), None, "a batch of announced shows only is dropped");
+    r.playing = false;
+    r.pump(0);
+    r.playing = true;
+    r.add_episode("5", "a");
+    r.wait(30);
+    assert_eq!(r.toast(), Some(vec!["5".into()]), "a new playback forgets the shows");
+}
+
+#[test]
+fn default_grouping_while_browsing_announces_every_batch() {
+    let mut r = rig();
+    r.add_episode("1", "a");
+    r.wait(30);
+    assert_eq!(r.toast(), Some(vec!["1".into()]));
+    r.add_episode("2", "a");
+    r.wait(30);
+    assert_eq!(r.toast(), Some(vec!["2".into()]));
+}
+
+#[test]
+fn every_30_minutes_holds_everything_since_the_last_toast() {
+    let mut r = rig();
+    r.grouping = Some(ToastGrouping::Every30Min);
+    r.add("1", LibraryKind::Movie, "Movie A");
+    r.wait(30);
+    assert_eq!(r.toast(), Some(vec!["1".into()]));
+    r.add("2", LibraryKind::Movie, "Movie B");
+    r.wait(600);
+    r.add("3", LibraryKind::Movie, "Movie C");
+    r.wait(1_100);
+    assert_eq!(r.lookup(), None, "28 min 20 s after the last toast");
+    r.wait(100);
+    assert_eq!(r.toast(), Some(vec!["2".into(), "3".into()]), "30 min after it");
+}
+
+#[test]
+fn all_announces_every_batch_of_a_show_during_playback() {
+    let mut r = rig();
+    r.grouping = Some(ToastGrouping::All);
+    r.playing = true;
+    r.add_episode("1", "a");
+    r.wait(30);
+    assert_eq!(r.toast(), Some(vec!["1".into()]));
+    r.add_episode("2", "a");
+    r.wait(30);
+    assert_eq!(r.toast(), Some(vec!["2".into()]));
 }

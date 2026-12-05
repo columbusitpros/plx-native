@@ -270,5 +270,20 @@
   "widgets.live.next_at": "Następnie o {time}",
   "widgets.live.entry_none": "Brak kanału {number}",
   "widgets.live.entry_more": "+{count} więcej · ▲ ▼ aby przewijać",
-  "widgets.live.playing": "Odtwarzany"
+  "widgets.live.playing": "Odtwarzany",
+  "widgets.library_toast.now_in_plex": "Nowość w Plex",
+  "widgets.library_toast.new_episode": "Nowy odcinek · S{season} O{episode}",
+  "widgets.library_toast.new_episodes": {
+    "one": "{count} nowy odcinek",
+    "few": "{count} nowe odcinki",
+    "many": "{count} nowych odcinków",
+    "other": "{count} nowego odcinka"
+  },
+  "widgets.library_toast.new_items": {
+    "one": "{count} nowa pozycja",
+    "few": "{count} nowe pozycje",
+    "many": "{count} nowych pozycji",
+    "other": "{count} nowej pozycji"
+  },
+  "widgets.library_toast.season": "Sezon {number}"
 }

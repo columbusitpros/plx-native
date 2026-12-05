@@ -1710,5 +1710,113 @@
   "settings.audio.page_copy": {
     "value": "Audio and subtitle language preferences sync with your Plex account. Playback settings belong to each profile.",
     "description": "Sentence beside the Audio & subtitles page when no row has a sentence of its own: the account preferences sync with Plex, the Look group belongs to each profile. Two sentences."
+  },
+  "settings.library_toast.title": {
+    "value": "New in your library",
+    "description": "Settings row in System and page title: the server owner's settings for the pop-up shown when a new movie or episode arrives in Plex."
+  },
+  "settings.library_toast.detail": {
+    "value": "A pop-up when something new arrives in Plex. Shown to the server owner only.",
+    "description": "Sentence beside the Settings table while the New in your library row has focus."
+  },
+  "settings.library_toast.group_popup": {
+    "value": "Pop-up",
+    "description": "Section header on the New in your library page, over the switch and the grouping row."
+  },
+  "settings.library_toast.group_look": {
+    "value": "Look",
+    "description": "Section header on the New in your library page, over the size row."
+  },
+  "settings.library_toast.group_corner": {
+    "value": "Corner",
+    "description": "Section header on the New in your library page, over the two corner rows."
+  },
+  "settings.library_toast.on": {
+    "value": "Show pop-up",
+    "description": "Row title and picker title: whether the new-in-Plex pop-up is shown at all."
+  },
+  "settings.library_toast.on_copy": {
+    "value": "Show a pop-up when a new movie or episode arrives in Plex, while the app is open.",
+    "description": "Explanation beside the Show pop-up row and under its picker's title."
+  },
+  "settings.library_toast.on_value": {
+    "value": "On",
+    "description": "Value of the Show pop-up row and of the root's New in your library row: the pop-up is shown."
+  },
+  "settings.library_toast.off_value": {
+    "value": "Off",
+    "description": "Value of the Show pop-up row and of the root's New in your library row: the pop-up is not shown."
+  },
+  "settings.library_toast.grouping": {
+    "value": "Grouping",
+    "description": "Row title and picker title: how several new items become pop-ups."
+  },
+  "settings.library_toast.grouping_copy": {
+    "value": "Default shows one pop-up per show while you watch and every batch while you browse. Every 30 minutes holds new items and shows them together. All shows every batch.",
+    "description": "Explanation of the Grouping picker. It names the three options by their labels (Default, Every 30 minutes, All); keep those words identical to the option strings."
+  },
+  "settings.library_toast.grouping_default": {
+    "value": "Default",
+    "description": "Grouping option (the default): one pop-up per show during playback, every batch while browsing."
+  },
+  "settings.library_toast.grouping_30_min": {
+    "value": "Every 30 minutes",
+    "description": "Grouping option: at most one pop-up every 30 minutes, holding everything since the last."
+  },
+  "settings.library_toast.grouping_all": {
+    "value": "All",
+    "description": "Grouping option: every batch of new items gets its own pop-up."
+  },
+  "settings.library_toast.size": {
+    "value": "Size",
+    "description": "Row title and picker title: which shape the pop-up takes."
+  },
+  "settings.library_toast.size_copy": {
+    "value": "Default is a card while you browse and a small pill while you watch.",
+    "description": "Explanation of the Size picker; Card and Pill are the other two options."
+  },
+  "settings.library_toast.size_default": {
+    "value": "Default",
+    "description": "Size option (the default): a card while browsing, a pill while watching."
+  },
+  "settings.library_toast.size_card": {
+    "value": "Card",
+    "description": "Size option: the large card with a big poster, in both states."
+  },
+  "settings.library_toast.size_pill": {
+    "value": "Pill",
+    "description": "Size option: the small rounded pill, in both states."
+  },
+  "settings.library_toast.card_corner": {
+    "value": "While browsing",
+    "description": "Row title and picker title: the corner of the screen the pop-up stands in while browsing."
+  },
+  "settings.library_toast.card_corner_copy": {
+    "value": "Where the pop-up stands while you browse.",
+    "description": "Explanation of the While browsing corner picker."
+  },
+  "settings.library_toast.pill_corner": {
+    "value": "While watching",
+    "description": "Row title and picker title: the corner of the screen the pop-up stands in during playback."
+  },
+  "settings.library_toast.pill_corner_copy": {
+    "value": "Where the pop-up stands while you watch.",
+    "description": "Explanation of the While watching corner picker."
+  },
+  "settings.library_toast.top_left": {
+    "value": "Top left",
+    "description": "Corner option: the top left corner of the screen."
+  },
+  "settings.library_toast.top_right": {
+    "value": "Top right",
+    "description": "Corner option: the top right corner of the screen."
+  },
+  "settings.library_toast.bottom_left": {
+    "value": "Bottom left",
+    "description": "Corner option: the bottom left corner of the screen."
+  },
+  "settings.library_toast.bottom_right": {
+    "value": "Bottom right",
+    "description": "Corner option: the bottom right corner of the screen."
   }
 }

@@ -2042,6 +2042,7 @@ pub mod word {
     /// `overlay=` word so a scene can tell them from the root.
     pub const PLAYBACK: &str = "playback";
     pub const AUDIO: &str = "audio";
+    pub const LIBRARY_TOAST: &str = "library-toast";
     pub const PICKER: &str = "picker";
     /// The Player HUD page (`screens::hud_settings`), a page of the Settings family's inner stack.
     pub const PLAYER_HUD: &str = "player-hud";
@@ -3845,6 +3846,7 @@ mod a11y_coverage_tests {
                 SettingsPage::ConsentStage(_) => Covered("Settings::ConsentStage", || surface(SettingsPage::ConsentStage(0))),
                 SettingsPage::Picker(_) => Covered("Settings::Picker", || surface(SettingsPage::Picker(PickerKind::Quality))),
                 SettingsPage::Diagnostics => Covered("Settings::Diagnostics", || surface(SettingsPage::Diagnostics)),
+                SettingsPage::LibraryToast => Covered("Settings::LibraryToast", || surface(SettingsPage::LibraryToast)),
                 SettingsPage::PlayerHud => Covered("Settings::PlayerHud", || surface(SettingsPage::PlayerHud)),
                 SettingsPage::HudGallery => Covered("Settings::HudGallery", || surface(SettingsPage::HudGallery)),
                 SettingsPage::HudDetail(_) => Covered("Settings::HudDetail", crate::hud_settings::tests::hud_detail_conforms),
@@ -3858,7 +3860,7 @@ mod a11y_coverage_tests {
     /// How many leaf arms the table has: the length of the census `every_arm()` builds, one entry per leaf arm of
     /// [`coverage`]. A new arm fails [`coverage`] to compile, and then this to pass until the census
     /// below holds it too.
-    const ARMS: usize = 54;
+    const ARMS: usize = 55;
 
     /// **A value of every leaf arm** the table names: the registry's own page and surface censuses, plus
     /// the arms those leave out (Filmography and every Settings page).
@@ -3890,6 +3892,7 @@ mod a11y_coverage_tests {
                 SettingsPage::ConsentStage(0),
                 SettingsPage::Picker(PickerKind::Quality),
                 SettingsPage::Diagnostics,
+                SettingsPage::LibraryToast,
                 SettingsPage::PlayerHud,
                 SettingsPage::HudGallery,
                 SettingsPage::HudDetail(sha),

@@ -1,8 +1,9 @@
 //! **The "new in your library" toast's words and its place in the frame** (`ui::library_toast`
 //! draws them). The data layer decides when something is announced and hands over one
 //! `stores::library_toast::Toast`; this reads it into the three lines the widget draws and steps the
-//! widget once a frame with the two facts only the application has: whether a video is playing and
-//! whether the player's controls are up (the pill waits for them, `ui/library_toast.rs`).
+//! widget once a frame with the facts only the application has: whether a video is playing, whether
+//! the player's controls are up (over video the toast waits for them, `ui/library_toast.rs`) and the
+//! viewer's size and corners (`route::library_toast`, Settings > System > New in your library).
 //!
 //! One new item names itself (an episode its show, its season and episode and its own title);
 //! several episodes of one show name the show and the count, and the season when they share one;
@@ -13,7 +14,8 @@
 use plx_data::pms::{PmsMovie, KIND_EPISODE};
 use plx_data::stores::library_toast::Toast;
 use plx_os::i18n::msg;
-use plx_ui::library_toast::{Shape, Text};
+use plx_plex::plex::session::{LibraryToastPrefs, ToastCorner, ToastSize};
+use plx_ui::library_toast::{Corner, Place, Shape, Text};
 
 use super::{bridge, run::Frame, App};
 
@@ -53,6 +55,24 @@ fn over_video(player_route: bool, plane_bound: bool) -> bool {
     player_route || plane_bound
 }
 
+/// Where the viewer's settings put the toast: the shape `size` gives the state (the card while
+/// browsing and the pill over video by default), in that shape's state's corner.
+fn place_of(prefs: LibraryToastPrefs, video: bool) -> Place {
+    let shape = match prefs.size {
+        ToastSize::Default if video => Shape::Pill,
+        ToastSize::Default => Shape::Card,
+        ToastSize::Card => Shape::Card,
+        ToastSize::Pill => Shape::Pill,
+    };
+    let corner = match if video { prefs.pill_corner } else { prefs.card_corner } {
+        ToastCorner::TopLeft => Corner::TopLeft,
+        ToastCorner::TopRight => Corner::TopRight,
+        ToastCorner::BottomLeft => Corner::BottomLeft,
+        ToastCorner::BottomRight => Corner::BottomRight,
+    };
+    Place { shape, corner, video }
+}
+
 /// One frame: take a toast the pump made ready, then step the widget. `true` when the toast changed
 /// what is on screen, so the loop owes a frame.
 pub(crate) fn update(app: &mut App, fr: &Frame, ready: bool) -> bool {
@@ -73,18 +93,19 @@ pub(crate) fn update(app: &mut App, fr: &Frame, ready: bool) -> bool {
         }
     }
     // `libtoast` (a dev trigger) forces a shape: the simulator plays no video, so it has no route to read one from.
-    let (shape, held) = if let Some(shape) = app.scenarios.shots.libtoast_shape {
-        (shape, false)
+    let (place, held) = if let Some(shape) = app.scenarios.shots.libtoast_shape {
+        let video = shape == Shape::Pill;
+        (place_of(plx_media::route::library_toast(), video), false)
     } else if video {
         // `fr.player` is set later in the frame (`publish_resources`), so here it still holds the value
         // `Frame::begin` gave it, `false`: the route is read directly.
-        (Shape::Pill, bridge::player(&app.pages).is_some_and(|p| p.hud_up(&app.player.session, fr.now)))
+        (place_of(plx_media::route::library_toast(), true), bridge::player(&app.pages).is_some_and(|p| p.hud_up(&app.player.session, fr.now)))
     } else {
-        (Shape::Card, false)
+        (place_of(plx_media::route::library_toast(), false), false)
     };
     #[cfg(feature = "devtriggers")]
-    demo::trace(ready, shape, held, app.library_toast.visible(), fr.now);
-    app.library_toast.step(fr.now, fr.dt, shape, held, bridge.measure())
+    demo::trace(ready, place.shape, held, app.library_toast.visible(), fr.now);
+    app.library_toast.step(fr.now, fr.dt, place, held, bridge.measure())
 }
 
 /// **The debug-build on-demand trigger** (`devtriggers` only, so no release build has it): the
@@ -132,6 +153,19 @@ pub(crate) fn demo_key(sym: u32, wcode: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_settings_choose_the_shape_per_state_and_the_corner_per_state() {
+        use plx_plex::plex::session::{LibraryToastPrefs, ToastCorner, ToastSize};
+        use plx_ui::library_toast::{Corner, Place, Shape};
+        let d = LibraryToastPrefs::DEFAULT;
+        assert_eq!(super::place_of(d, false), Place::CARD);
+        assert_eq!(super::place_of(d, true), Place::PILL);
+        let card = LibraryToastPrefs { size: ToastSize::Card, pill_corner: ToastCorner::TopLeft, ..d };
+        assert_eq!(super::place_of(card, true), Place { shape: Shape::Card, corner: Corner::TopLeft, video: true });
+        let pill = LibraryToastPrefs { size: ToastSize::Pill, card_corner: ToastCorner::BottomLeft, ..d };
+        assert_eq!(super::place_of(pill, false), Place { shape: Shape::Pill, corner: Corner::BottomLeft, video: false });
+    }
+
     #[test]
     fn video_on_the_route_or_the_plane_is_the_pill() {
         assert!(super::over_video(true, false));

@@ -707,6 +707,7 @@ fn inputs_for(signed_in: bool) -> RootInputs {
         language: plx_os::i18n::Preference::System,
         under_posters: plx_plex::plex::session::UnderPosters::DEFAULT, plaintext: Vec::new(),
         library_order: plx_os::i18n::msg::library_order_value_server().to_string(),
+        library_toast: None,
     }
 }
 

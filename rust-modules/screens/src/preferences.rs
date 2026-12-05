@@ -1,5 +1,12 @@
-//! Playback defaults and Plex account preferences on the shared Settings table: the two field-list
-//! pages (Playback, Audio & Subtitles) and, in [`picker`], the choice list each field pushes.
+//! Playback defaults and Plex account preferences on the shared Settings table: the three field-list
+//! pages (Playback, Audio & Subtitles, New in your library) and, in [`picker`], the choice list each
+//! field pushes.
+//!
+//! **New in your library** (Settings > System, the server owner only) is the "now in Plex" toast's
+//! one setting, [`LibraryToastPrefs`], shown as five fields: the switch, grouping, size and the
+//! corner of each state. Each field's picker writes the whole value with that field changed. With
+//! the switch off only the switch is listed; focus on a row that goes falls to the next row
+//! (`FormTable::set`).
 //!
 //! **One navigation architecture.** A field row is a `Nav` item of the page's [`FormTable`]:
 //! activating it pushes `SettingsPage::Picker(field)` through [`form_activate`], the family's one
@@ -19,7 +26,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::sync::mpsc::{self, Receiver};
 use plx_appkit::skip_policy::MarkerPrefsView;
-use plx_plex::plex::session::{MarkerSkipMode, DolbyVisionMode, InstantDpadSeeking, UiResolution, UriEngine, DetailAutoplay, QualityPref, DirectPlayModePref, SubtitleSizePref, SubtitlePositionPref, SubtitleTonePref, HdrOverlayBrightnessPref, NextEpisodeModePref, DeckPressPref, SkipIntervalPref, InstantDpadSeekingPref, UriEnginePref, DolbyVisionModePref, DetailAutoplayPref};
+use plx_plex::plex::session::{MarkerSkipMode, DolbyVisionMode, InstantDpadSeeking, UiResolution, UriEngine, DetailAutoplay, QualityPref, DirectPlayModePref, SubtitleSizePref, SubtitlePositionPref, SubtitleTonePref, HdrOverlayBrightnessPref, NextEpisodeModePref, DeckPressPref, SkipIntervalPref, InstantDpadSeekingPref, UriEnginePref, DolbyVisionModePref, DetailAutoplayPref, LibraryToastPref, LibraryToastPrefs, ToastCorner, ToastGrouping, ToastSize};
 use plx_plex::plex::account::{AudioPreferences, PreferenceError, PreferenceRequest, PreferenceSnapshot, PreferenceUpdate};
 use plx_media::route::{Choice, DeckPress, DirectPlayMode, NextEpisodeMode, Quality, SkipInterval, SubtitlePosition, SubtitleSize, SubtitleTone, HdrOverlayBrightness};
 use plx_ui::form::{Form, FormId, FormSection, FormTable, RowKey, RowKind};
@@ -41,7 +48,7 @@ pub use picker::{PickerPage, SHAPE as PICKER_SHAPE};
 pub const SHAPE: &str = "PreferencesV5{kind:u8,selection:u32,busy:bool,status:str,quality:u8,direct_play:u8,values:[str],marker:{scope:u64,needs_refresh:bool,intro_grant:bool,credits_grant:bool,intro:u8,credits:u8}}";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind { Playback, AudioSubtitles }
+pub enum Kind { Playback, AudioSubtitles, LibraryToast }
 impl PickerKind {
     fn title(self) -> &'static str { match self {
         Self::Quality => plx_os::i18n::msg::settings_playback_quality(), Self::DirectPlay => plx_os::i18n::msg::settings_playback_direct_play(),
@@ -58,6 +65,11 @@ impl PickerKind {
         Self::CreditsSkip => plx_os::i18n::msg::settings_playback_credits_skip(),
         Self::UiResolution => plx_os::i18n::msg::settings_resolution_title(),
         Self::DetailAutoplay => plx_os::i18n::msg::settings_detail_autoplay_title(),
+        Self::ToastOn => plx_os::i18n::msg::settings_library_toast_on(),
+        Self::ToastGrouping => plx_os::i18n::msg::settings_library_toast_grouping(),
+        Self::ToastSize => plx_os::i18n::msg::settings_library_toast_size(),
+        Self::ToastCardCorner => plx_os::i18n::msg::settings_library_toast_card_corner(),
+        Self::ToastPillCorner => plx_os::i18n::msg::settings_library_toast_pill_corner(),
         Self::AudioLanguage => plx_os::i18n::msg::settings_audio_language(), Self::SubtitleMode => plx_os::i18n::msg::settings_audio_subtitles(),
         Self::SubtitleLanguage => plx_os::i18n::msg::settings_audio_subtitle_language(), Self::ForcedSubtitles => plx_os::i18n::msg::settings_audio_forced_subtitles(),
     }}
@@ -80,6 +92,11 @@ impl PickerKind {
         Self::CreditsSkip => plx_os::i18n::msg::settings_playback_credits_skip_copy(),
         Self::UiResolution => plx_os::i18n::msg::settings_resolution_detail(),
         Self::DetailAutoplay => plx_os::i18n::msg::settings_detail_autoplay_detail(),
+        Self::ToastOn => plx_os::i18n::msg::settings_library_toast_on_copy(),
+        Self::ToastGrouping => plx_os::i18n::msg::settings_library_toast_grouping_copy(),
+        Self::ToastSize => plx_os::i18n::msg::settings_library_toast_size_copy(),
+        Self::ToastCardCorner => plx_os::i18n::msg::settings_library_toast_card_corner_copy(),
+        Self::ToastPillCorner => plx_os::i18n::msg::settings_library_toast_pill_corner_copy(),
         Self::AudioLanguage | Self::SubtitleMode | Self::SubtitleLanguage | Self::ForcedSubtitles => plx_os::i18n::msg::settings_audio_account_note(),
     }}
     /// The field-list page this field belongs to; `None` for a field the Settings root lists itself.
@@ -88,6 +105,7 @@ impl PickerKind {
             Self::Quality | Self::DirectPlay | Self::HdrOverlay | Self::NextEpisode | Self::DeckPress | Self::SkipInterval | Self::InstantDpadSeeking | Self::UriEngine | Self::DolbyVision | Self::IntroSkip | Self::CreditsSkip => Some(Kind::Playback),
             Self::AudioLanguage | Self::SubtitleMode | Self::SubtitleLanguage | Self::ForcedSubtitles | Self::SubtitleSize | Self::SubtitlePosition | Self::SubtitleColor => Some(Kind::AudioSubtitles),
             Self::UiResolution | Self::DetailAutoplay => None,
+            Self::ToastOn | Self::ToastGrouping | Self::ToastSize | Self::ToastCardCorner | Self::ToastPillCorner => Some(Kind::LibraryToast),
         }
     }
     /// Whether this field is a Plex ACCOUNT preference (saved to the account, loaded with it); every
@@ -104,14 +122,15 @@ impl Kind {
     fn title(self) -> &'static str {
         match self {
             Kind::Playback => plx_os::i18n::msg::settings_playback_title(), Kind::AudioSubtitles => plx_os::i18n::msg::settings_audio_title(),
+            Kind::LibraryToast => plx_os::i18n::msg::settings_library_toast_title(),
         }
     }
     fn word(self) -> &'static str {
-        match self { Kind::Playback => word::PLAYBACK, Kind::AudioSubtitles => word::AUDIO }
+        match self { Kind::Playback => word::PLAYBACK, Kind::AudioSubtitles => word::AUDIO, Kind::LibraryToast => word::LIBRARY_TOAST }
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Value { IntroSkip(MarkerSkipMode, u64), CreditsSkip(MarkerSkipMode, u64), InstantDpadSeeking(InstantDpadSeeking), UriEngine(UriEngine), DolbyVision(DolbyVisionMode), DetailAutoplay(DetailAutoplay), Quality(Quality), DirectPlay(DirectPlayMode), SubtitleSize(SubtitleSize), SubtitlePosition(SubtitlePosition), SubtitleTone(SubtitleTone), HdrOverlay(HdrOverlayBrightness), NextEpisode(NextEpisodeMode), DeckPress(DeckPress), SkipInterval(SkipInterval), UiResolution(UiResolution), Language(String), Mode(i64), Forced(i64) }
+enum Value { IntroSkip(MarkerSkipMode, u64), CreditsSkip(MarkerSkipMode, u64), InstantDpadSeeking(InstantDpadSeeking), UriEngine(UriEngine), DolbyVision(DolbyVisionMode), DetailAutoplay(DetailAutoplay), Toast(LibraryToastPrefs), Quality(Quality), DirectPlay(DirectPlayMode), SubtitleSize(SubtitleSize), SubtitlePosition(SubtitlePosition), SubtitleTone(SubtitleTone), HdrOverlay(HdrOverlayBrightness), NextEpisode(NextEpisodeMode), DeckPress(DeckPress), SkipInterval(SkipInterval), UiResolution(UiResolution), Language(String), Mode(i64), Forced(i64) }
 
 /// The hashed half of a transaction: what the page shows while a load or save is in flight.
 struct Io { busy: bool, status: String }
@@ -179,6 +198,7 @@ fn copy_text<'a>(subject: Subject, status: &'a str, direct_play: DirectPlayMode,
     }
     if forced { return Cow::Borrowed(plx_os::i18n::msg::settings_playback_force_note()); }
     Cow::Borrowed(match subject {
+        Subject::Page(Kind::LibraryToast) => plx_os::i18n::msg::settings_library_toast_detail(),
         Subject::Page(_) => plx_os::i18n::msg::settings_audio_page_copy(),
         Subject::Picker(field) => field.copy(),
     })
@@ -288,6 +308,7 @@ impl Txn {
             Value::UriEngine(engine) => PreferenceCmd::Choose(Choice::UriEngine(engine), reply),
             Value::DolbyVision(mode) => PreferenceCmd::Choose(Choice::DolbyVision(mode), reply),
             Value::DetailAutoplay(mode) => PreferenceCmd::Choose(Choice::DetailAutoplay(mode), reply),
+            Value::Toast(prefs) => PreferenceCmd::Choose(Choice::LibraryToast(prefs), reply),
             Value::SkipInterval(interval) => PreferenceCmd::Choose(Choice::SkipInterval(interval), reply),
             // Install-wide, not a seated profile's live setting, so it has no `Choice`.
             Value::UiResolution(mode) => PreferenceCmd::UiResolution { mode, reply },
@@ -379,6 +400,12 @@ impl FormId for RowId {
             Self::PlayerHud => 12,
             Self::Field(PickerKind::IntroSkip) => 13,
             Self::Field(PickerKind::CreditsSkip) => 14,
+            // The New in your library page's own; unique on that page.
+            Self::Field(PickerKind::ToastOn) => 20,
+            Self::Field(PickerKind::ToastGrouping) => 21,
+            Self::Field(PickerKind::ToastSize) => 22,
+            Self::Field(PickerKind::ToastCardCorner) => 23,
+            Self::Field(PickerKind::ToastPillCorner) => 24,
             Self::Retry => 6,
         })
     }
@@ -404,6 +431,11 @@ impl FormId for RowId {
             Self::Field(PickerKind::DolbyVision) => "dolby_vision",
             Self::Field(PickerKind::IntroSkip) => "intro_skip",
             Self::Field(PickerKind::CreditsSkip) => "credits_skip",
+            Self::Field(PickerKind::ToastOn) => "toast_on",
+            Self::Field(PickerKind::ToastGrouping) => "toast_grouping",
+            Self::Field(PickerKind::ToastSize) => "toast_size",
+            Self::Field(PickerKind::ToastCardCorner) => "toast_card_corner",
+            Self::Field(PickerKind::ToastPillCorner) => "toast_pill_corner",
             Self::PlayerHud => "player_hud",
             Self::Retry => "retry",
         })
@@ -554,6 +586,11 @@ fn groups_of(kind: Kind) -> [(&'static str, &'static [PickerKind]); 3] {
             (msg::settings_audio_group_subtitles(), &[PickerKind::SubtitleMode, PickerKind::SubtitleLanguage, PickerKind::ForcedSubtitles]),
             (msg::settings_audio_group_look(), &[PickerKind::SubtitleSize, PickerKind::SubtitlePosition, PickerKind::SubtitleColor]),
         ],
+        Kind::LibraryToast => [
+            (msg::settings_library_toast_group_popup(), &[PickerKind::ToastOn, PickerKind::ToastGrouping]),
+            (msg::settings_library_toast_group_look(), &[PickerKind::ToastSize]),
+            (msg::settings_library_toast_group_corner(), &[PickerKind::ToastCardCorner, PickerKind::ToastPillCorner]),
+        ],
     }
 }
 
@@ -567,6 +604,9 @@ fn shown(field: PickerKind, inputs: &FieldListInputs<'_>) -> bool {
         PickerKind::SubtitleSize | PickerKind::SubtitlePosition | PickerKind::SubtitleColor => inputs.prefs.is_some() || (inputs.show_retry && !inputs.busy),
         PickerKind::IntroSkip => inputs.marker_prefs.intro_granted,
         PickerKind::CreditsSkip => inputs.marker_prefs.credits_granted,
+        // With the toast off only its switch is listed.
+        PickerKind::ToastGrouping | PickerKind::ToastSize | PickerKind::ToastCardCorner | PickerKind::ToastPillCorner =>
+            inputs.local.preference::<LibraryToastPref>().on,
         PickerKind::AudioLanguage | PickerKind::SubtitleMode | PickerKind::SubtitleLanguage | PickerKind::ForcedSubtitles => inputs.prefs.is_some(),
         _ => true,
     }
@@ -622,6 +662,8 @@ fn resolve_value(field: PickerKind, quality: Quality, direct_play: DirectPlayMod
         PickerKind::UriEngine => Value::UriEngine(local.preference::<UriEnginePref>()),
         PickerKind::DolbyVision => Value::DolbyVision(local.preference::<DolbyVisionModePref>()),
         PickerKind::DetailAutoplay => Value::DetailAutoplay(local.preference::<DetailAutoplayPref>()),
+        PickerKind::ToastOn | PickerKind::ToastGrouping | PickerKind::ToastSize | PickerKind::ToastCardCorner | PickerKind::ToastPillCorner =>
+            Value::Toast(local.preference::<LibraryToastPref>()),
         PickerKind::UiResolution => unreachable!("resolution requires the retained inputs"),
         // A deprecated code (`pb`) resolves to its replacement so the picker checks that entry.
         PickerKind::AudioLanguage => Value::Language(prefs.and_then(|p| p.stated_language.as_deref()).map(plx_plex::plex::languages::canonical).unwrap_or_default().to_string()),
@@ -634,6 +676,8 @@ fn resolve_value(field: PickerKind, quality: Quality, direct_play: DirectPlayMod
 fn field_options(field: PickerKind, _quality: Quality, _direct_play: DirectPlayMode, prefs: Option<&AudioPreferences>) -> Vec<(String, Value)> {
     match field {
         PickerKind::IntroSkip | PickerKind::CreditsSkip => unreachable!("marker options require a frame publication"),
+        PickerKind::ToastOn | PickerKind::ToastGrouping | PickerKind::ToastSize | PickerKind::ToastCardCorner | PickerKind::ToastPillCorner =>
+            unreachable!("toast options require the current settings (`toast_options`)"),
         PickerKind::Quality => plx_media::route::available_quality_ladder().iter()
             .map(|q| (q.label().into(), Value::Quality(*q))).collect(),
         PickerKind::DirectPlay => [DirectPlayMode::Auto, DirectPlayMode::Forced, DirectPlayMode::Disabled]
@@ -974,7 +1018,10 @@ fn resolve_with_marker(field: PickerKind, quality: Quality, direct_play: DirectP
     }
 }
 fn options_with_marker(field: PickerKind, quality: Quality, direct_play: DirectPlayMode,
-    prefs: Option<&AudioPreferences>, marker: MarkerPrefsView) -> Vec<(String, Value)> {
+    prefs: Option<&AudioPreferences>, marker: MarkerPrefsView, local: &crate::registry::ScreenInputs) -> Vec<(String, Value)> {
+    if let Some(options) = toast_options(field, local.preference::<LibraryToastPref>()) {
+        return options;
+    }
     let kind = match field { PickerKind::IntroSkip => Some(plx_data::metadata::MarkerKind::Intro),
         PickerKind::CreditsSkip => Some(plx_data::metadata::MarkerKind::Credits), _ => None };
     if let Some(kind) = kind {
@@ -987,9 +1034,61 @@ fn options_with_marker(field: PickerKind, quality: Quality, direct_play: DirectP
 }
 fn field_readout_with_marker(field: PickerKind, quality: Quality, direct_play: DirectPlayMode,
     prefs: Option<&AudioPreferences>, marker: MarkerPrefsView, local: &crate::registry::ScreenInputs) -> String {
+    if let Some(options) = toast_options(field, local.preference::<LibraryToastPref>()) {
+        let current = Value::Toast(local.preference::<LibraryToastPref>());
+        return options.into_iter().find(|(_, v)| *v == current).map_or_else(String::new, |(s, _)| s);
+    }
     match field { PickerKind::IntroSkip => marker_label(marker.intro).into(),
         PickerKind::CreditsSkip => marker_label(marker.credits).into(),
         _ => field_readout(field, quality, direct_play, prefs, local) }
+}
+
+/// A New in your library field's options: the current settings with that one field changed, in
+/// the field's ladder order. `None` for every other field.
+fn toast_options(field: PickerKind, current: LibraryToastPrefs) -> Option<Vec<(String, Value)>> {
+    let with = |change: &dyn Fn(&mut LibraryToastPrefs)| {
+        let mut v = current;
+        change(&mut v);
+        Value::Toast(v)
+    };
+    Some(match field {
+        PickerKind::ToastOn => [true, false].into_iter()
+            .map(|on| (toast_on_label(on).into(), with(&|v| v.on = on))).collect(),
+        PickerKind::ToastGrouping => ToastGrouping::LADDER.iter()
+            .map(|&g| (toast_grouping_label(g).into(), with(&|v| v.grouping = g))).collect(),
+        PickerKind::ToastSize => ToastSize::LADDER.iter()
+            .map(|&z| (toast_size_label(z).into(), with(&|v| v.size = z))).collect(),
+        PickerKind::ToastCardCorner => ToastCorner::LADDER.iter()
+            .map(|&c| (toast_corner_label(c).into(), with(&|v| v.card_corner = c))).collect(),
+        PickerKind::ToastPillCorner => ToastCorner::LADDER.iter()
+            .map(|&c| (toast_corner_label(c).into(), with(&|v| v.pill_corner = c))).collect(),
+        _ => return None,
+    })
+}
+pub(crate) fn toast_on_label(on: bool) -> &'static str {
+    if on { plx_os::i18n::msg::settings_library_toast_on_value() } else { plx_os::i18n::msg::settings_library_toast_off_value() }
+}
+fn toast_grouping_label(g: ToastGrouping) -> &'static str {
+    match g {
+        ToastGrouping::Default => plx_os::i18n::msg::settings_library_toast_grouping_default(),
+        ToastGrouping::Every30Min => plx_os::i18n::msg::settings_library_toast_grouping_30_min(),
+        ToastGrouping::All => plx_os::i18n::msg::settings_library_toast_grouping_all(),
+    }
+}
+fn toast_size_label(z: ToastSize) -> &'static str {
+    match z {
+        ToastSize::Default => plx_os::i18n::msg::settings_library_toast_size_default(),
+        ToastSize::Card => plx_os::i18n::msg::settings_library_toast_size_card(),
+        ToastSize::Pill => plx_os::i18n::msg::settings_library_toast_size_pill(),
+    }
+}
+fn toast_corner_label(c: ToastCorner) -> &'static str {
+    match c {
+        ToastCorner::TopLeft => plx_os::i18n::msg::settings_library_toast_top_left(),
+        ToastCorner::TopRight => plx_os::i18n::msg::settings_library_toast_top_right(),
+        ToastCorner::BottomLeft => plx_os::i18n::msg::settings_library_toast_bottom_left(),
+        ToastCorner::BottomRight => plx_os::i18n::msg::settings_library_toast_bottom_right(),
+    }
 }
 
 fn write_marker_prefs(c: &mut Canon, view: MarkerPrefsView) {

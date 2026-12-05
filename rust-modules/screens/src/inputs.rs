@@ -48,6 +48,9 @@ pub struct ScreenInputs {
     pub servers: Arc<Vec<(String, ServerId)>>,
     /// Server and credential pairs permitted to delete under the captured owner profile.
     pub deletable: Arc<Vec<(ServerId, plx_plex::plex::ClientKey)>>,
+    /// The seated profile is the account's admin and the account owns a server: the one viewer the
+    /// "new in your library" toast is for, so the only one Settings offers its page to.
+    pub server_owner: bool,
     pub grants: Arc<GrantInputs>,
     /// A host-local semantic revision, independent of server-roster changes.
     pub grant_generation: u64,
@@ -61,7 +64,7 @@ impl Default for ScreenInputs {
     fn default() -> Self {
         Self { session: Arc::new(Session::default()), settled: false, visible_generation: 0, revision: 0,
             profile: Arc::new(CurrentProfile { user: None, generation: 0, stamp: String::new() }),
-            current_server: ServerId::UNSET, servers: Default::default(), deletable: Default::default(), grants: Arc::new(GrantInputs::default()),
+            current_server: ServerId::UNSET, servers: Default::default(), deletable: Default::default(), server_owner: false, grants: Arc::new(GrantInputs::default()),
             grant_generation: 0, resolution_offered: false, backends: plx_media::route::BackendSet::FEED, runtime_policy: RuntimePolicy::default(), preferences: None,
             install_language: Default::default(), running_language: Default::default(), player_presentation: Default::default() }
     }
@@ -102,6 +105,7 @@ impl ScreenInputs {
             && self.current_server == other.current_server
             && self.servers == other.servers
             && self.deletable == other.deletable
+            && self.server_owner == other.server_owner
             && self.resolution_offered == other.resolution_offered
             && self.backends == other.backends
             && self.grant_generation == other.grant_generation
@@ -142,7 +146,7 @@ pub(crate) fn capture_fixture() -> ScreenInputs {
         visible_generation: session::visible_generation(),
         revision: { let (cache, profile) = session::screen_input_revision(); cache.wrapping_add(profile) },
         profile: session::current_snapshot(),
-        current_server: plx_plex::plex::current_server(), servers: Arc::new(servers), deletable: Default::default(), grant_generation: grant::revision(),
+        current_server: plx_plex::plex::current_server(), servers: Arc::new(servers), deletable: Default::default(), server_owner: false, grant_generation: grant::revision(),
         resolution_offered: plx_os::tv::device::ui_resolution_offered(), runtime_policy: RuntimePolicy::default(),
         install_language: plx_os::i18n::saved_preference(), running_language: plx_os::i18n::current().preference(), player_presentation: Default::default(),
         backends: plx_media::route::BackendSet::FEED,

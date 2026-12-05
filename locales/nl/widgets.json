@@ -262,5 +262,16 @@
   "widgets.live.next_at": "Daarna om {time}",
   "widgets.live.entry_none": "Geen zender {number}",
   "widgets.live.entry_more": "+{count} meer · ▲ ▼ om te scrollen",
-  "widgets.live.playing": "Speelt"
+  "widgets.live.playing": "Speelt",
+  "widgets.library_toast.now_in_plex": "Nieuw in Plex",
+  "widgets.library_toast.new_episode": "Nieuwe aflevering · S{season} A{episode}",
+  "widgets.library_toast.new_episodes": {
+    "one": "{count} nieuwe aflevering",
+    "other": "{count} nieuwe afleveringen"
+  },
+  "widgets.library_toast.new_items": {
+    "one": "{count} nieuw item",
+    "other": "{count} nieuwe items"
+  },
+  "widgets.library_toast.season": "Seizoen {number}"
 }

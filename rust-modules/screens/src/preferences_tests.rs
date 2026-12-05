@@ -299,7 +299,7 @@ fn the_audio_page_has_a_subtitle_color_row_that_follows_the_live_pick() {
 #[test]
 fn every_field_reports_the_page_whose_list_shows_it() {
     let prefs = AudioPreferences::default();
-    for kind in [Kind::Playback, Kind::AudioSubtitles] {
+    for kind in [Kind::Playback, Kind::AudioSubtitles, Kind::LibraryToast] {
         let inputs = FieldListInputs { local: crate::registry::empty_fixture(), kind, quality: Quality::Original, direct_play: DirectPlayMode::Auto,
             prefs: Some(&prefs), busy: false, show_retry: false, marker_prefs: Default::default(), read_only: false };
         for field in fields_of(&inputs) {
@@ -499,12 +499,12 @@ fn automatic_marker_settings_use_separate_grants_and_captured_scope() {
     inputs.marker_prefs = MarkerPrefsView { scope: 9, intro_granted: true, ..Default::default() };
     assert!(fields_of(&inputs).contains(&PickerKind::IntroSkip));
     assert!(!fields_of(&inputs).contains(&PickerKind::CreditsSkip));
-    assert_eq!(options_with_marker(PickerKind::IntroSkip, inputs.quality, inputs.direct_play, None, inputs.marker_prefs),
+    assert_eq!(options_with_marker(PickerKind::IntroSkip, inputs.quality, inputs.direct_play, None, inputs.marker_prefs, crate::registry::empty_fixture()),
         MarkerSkipMode::LADDER.into_iter().map(|m| (marker_label(m).into(), Value::IntroSkip(m, 9))).collect::<Vec<_>>());
     inputs.marker_prefs.credits_granted = true;
     assert!(fields_of(&inputs).contains(&PickerKind::CreditsSkip));
     inputs.marker_prefs = Default::default();
-    assert!(options_with_marker(PickerKind::IntroSkip, inputs.quality, inputs.direct_play, None, inputs.marker_prefs).is_empty());
+    assert!(options_with_marker(PickerKind::IntroSkip, inputs.quality, inputs.direct_play, None, inputs.marker_prefs, crate::registry::empty_fixture()).is_empty());
 }
 
 // ---- Settings v2 stage 2: the groups, the rows each page lists and the sentences they state -------
@@ -699,4 +699,22 @@ fn the_field_rows_name_themselves_with_distinct_ids() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), before, "two rows share a name");
+}
+
+/// New in your library lists the switch, grouping, size and both corners while on, and only the
+/// switch while off; a field's picker changes that one field of the stored value.
+#[test]
+fn the_library_toast_page_lists_its_fields_and_each_picker_changes_one_field() {
+    use plx_plex::plex::session::{LibraryToastPrefs, ProfilePrefs, ToastCorner};
+    let on = crate::registry::ScreenInputs { preferences: Some(ProfilePrefs { library_toast: Some(LibraryToastPrefs::DEFAULT), ..Default::default() }), ..Default::default() };
+    let off = crate::registry::ScreenInputs { preferences: Some(ProfilePrefs { library_toast: Some(LibraryToastPrefs { on: false, ..LibraryToastPrefs::DEFAULT }), ..Default::default() }), ..Default::default() };
+    let list = |local| fields_of(&FieldListInputs { local, kind: Kind::LibraryToast, quality: Quality::Original, direct_play: DirectPlayMode::Auto,
+        prefs: None, busy: false, show_retry: false, marker_prefs: Default::default(), read_only: false });
+    assert_eq!(list(&on), &[PickerKind::ToastOn, PickerKind::ToastGrouping, PickerKind::ToastSize, PickerKind::ToastCardCorner, PickerKind::ToastPillCorner]);
+    assert_eq!(list(&off), &[PickerKind::ToastOn]);
+    let options = toast_options(PickerKind::ToastPillCorner, LibraryToastPrefs::DEFAULT).expect("a toast field");
+    assert_eq!(options.len(), 4);
+    assert_eq!(options[0].1, Value::Toast(LibraryToastPrefs { pill_corner: ToastCorner::TopLeft, ..LibraryToastPrefs::DEFAULT }));
+    assert_eq!(field_readout_with_marker(PickerKind::ToastPillCorner, Quality::Original, DirectPlayMode::Auto, None, Default::default(), &on), "Bottom right");
+    assert!(toast_options(PickerKind::DeckPress, LibraryToastPrefs::DEFAULT).is_none());
 }

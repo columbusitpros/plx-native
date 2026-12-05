@@ -65,6 +65,9 @@ pub enum SettingsPage {
     ConsentStage(u8),
     /// One playback / account preference's choice list, pushed from Playback or Audio & Subtitles.
     Picker(PickerKind),
+    /// Settings > System > New in your library: the "now in Plex" toast's switch, grouping, size and
+    /// corners. Offered to the server owner only (`ScreenInputs::server_owner`).
+    LibraryToast,
     /// Diagnostics (Settings v2): the playback-trace switch, the saved-log button and Delete, one level
     /// below the root's single Diagnostics row.
     Diagnostics,
@@ -107,6 +110,16 @@ pub enum PickerKind {
     DolbyVision,
     IntroSkip,
     CreditsSkip,
+    /// New in your library: on or off.
+    ToastOn,
+    /// New in your library: how a run of new items is grouped.
+    ToastGrouping,
+    /// New in your library: card, pill, or the state's own.
+    ToastSize,
+    /// New in your library: the corner while browsing.
+    ToastCardCorner,
+    /// New in your library: the corner while watching.
+    ToastPillCorner,
 }
 
 impl SettingsPage {
@@ -145,6 +158,7 @@ impl SettingsPage {
             | SettingsPage::Preview(_)
             | SettingsPage::Picker(_)
             | SettingsPage::Diagnostics
+            | SettingsPage::LibraryToast
             | SettingsPage::PlayerHud
             | SettingsPage::HudGallery
             | SettingsPage::HudDetail(_)
@@ -177,6 +191,7 @@ impl PickerKind {
             PickerKind::Quality | PickerKind::DirectPlay | PickerKind::HdrOverlay | PickerKind::NextEpisode | PickerKind::DeckPress | PickerKind::SkipInterval | PickerKind::InstantDpadSeeking | PickerKind::UriEngine | PickerKind::DolbyVision | PickerKind::IntroSkip | PickerKind::CreditsSkip => SettingsPage::Playback,
             PickerKind::AudioLanguage | PickerKind::SubtitleMode | PickerKind::SubtitleLanguage | PickerKind::ForcedSubtitles | PickerKind::SubtitleSize | PickerKind::SubtitlePosition | PickerKind::SubtitleColor => SettingsPage::AudioSubtitles,
             PickerKind::UiResolution | PickerKind::DetailAutoplay => SettingsPage::Root,
+            PickerKind::ToastOn | PickerKind::ToastGrouping | PickerKind::ToastSize | PickerKind::ToastCardCorner | PickerKind::ToastPillCorner => SettingsPage::LibraryToast,
         }
     }
 }
@@ -210,6 +225,7 @@ impl ScreenArg for SettingsPage {
             SettingsPage::HudAbout(..) => 119,
             SettingsPage::HudPreview(..) => 120,
             SettingsPage::Diagnostics => 121,
+            SettingsPage::LibraryToast => 123,
         })
     }
     fn title(&self) -> Option<&str> {
@@ -256,6 +272,7 @@ impl LogicalState for SettingsPage {
             | SettingsPage::PlayerHud
             | SettingsPage::HudGallery
             | SettingsPage::Diagnostics
+            | SettingsPage::LibraryToast
             | SettingsPage::About => 0,
             SettingsPage::Document(i) | SettingsPage::Preview(i) | SettingsPage::ConsentStage(i) => *i,
             SettingsPage::Picker(kind) => *kind as u8,
@@ -288,6 +305,7 @@ impl LogicalState for SettingsPage {
             SettingsPage::HudAbout(..) => "hud-about",
             SettingsPage::HudPreview(..) => "hud-preview",
             SettingsPage::Diagnostics => "diagnostics",
+            SettingsPage::LibraryToast => "library-toast",
         });
         if let SettingsPage::Document(i) | SettingsPage::Preview(i) | SettingsPage::ConsentStage(i) = self {
             out.push_str(&format!("[{i}]"));
@@ -479,6 +497,7 @@ mod tests {
             SettingsPage::Picker(PickerKind::Quality),
             SettingsPage::PlayerHud,
             SettingsPage::Diagnostics,
+            SettingsPage::LibraryToast,
             SettingsPage::HudGallery,
             SettingsPage::HudDetail(plx_data::hudpacks::Sha::of(b"test")),
             SettingsPage::HudAbout(plx_data::hudpacks::Sha::of(b"test")),

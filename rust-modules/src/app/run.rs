@@ -3232,7 +3232,8 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
             });
         let (resynced, endpoints) = app.runtime.bridge(&mut app.bridge).notify_pump(&content, shown);
         super::bridge::execute_endpoint_outcomes(&mut app.pages, endpoints);
-        let toast_ready = app.runtime.bridge(&mut app.bridge).library_toast_pump(fr.wall_ms * 1_000);
+        let playing = matches!(app.route(), super::AppArg::Player);
+        let toast_ready = app.runtime.bridge(&mut app.bridge).library_toast_pump(fr.wall_ms * 1_000, playing);
         if super::library_toast::update(app, fr, toast_ready) {
             app.pages.present.note_in_scope(plx_machine::present::Scope::Surface,
                 plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Lifecycle));

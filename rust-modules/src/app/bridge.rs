@@ -1837,6 +1837,9 @@ impl Bridge<'_> {
             }).collect::<Vec<_>>()
         } else { Vec::new() };
         if *next.deletable != deletable { next.deletable = std::sync::Arc::new(deletable); }
+        next.server_owner = next.settled && next.session.active_profile_is_admin()
+            && self.retained.client_keys.iter().any(|(sid, _)| self.retained.client_keys.facts(sid)
+                .is_some_and(|f| f.described.is_some_and(|facts| facts.owned)));
         next.resolution_offered = plx_os::tv::device::ui_resolution_offered();
         if self.retained.screen_grant_key != Some(key) {
             let session = &grant_session;
@@ -2667,17 +2670,19 @@ fn start_jobs(&mut self, jobs: Vec<plx_data::stores::StoreJob>) -> usize {
     }
 
     /// One frame of the library toast (`stores::library_toast`): the profile, the servers' Plex Pass
-    /// and the keys are read here and handed to the step as values, and the lookup it emitted is
+    /// the keys and the viewer's toast settings are read here and handed to the step as values, and the lookup it emitted is
     /// started in this call. `dt_us` is the frame's wall time (`Frame::wall_ms`, not the clamped animation `dt`: a slow frame must not stretch the toast's waits). `true` when a toast became ready for
     /// [`Stores::library_toast`]'s `take_toast`.
-    pub(crate) fn library_toast_pump(&mut self, dt_us: u32) -> bool {
+    pub(crate) fn library_toast_pump(&mut self, dt_us: u32, playing: bool) -> bool {
         super::adapters::stores::refill_client_keys(&mut self.retained.client_keys);
         let keys = &self.retained.client_keys;
         let pass: Vec<plx_plex::plex::ServerId> = keys.slots()
             .filter(|sid| plx_plex::plex::serverinfo::subscription_of(*sid) == plx_plex::plex::serverinfo::Subscription::Yes)
             .collect();
+        let prefs = plx_media::route::library_toast();
         let input = plx_data::stores::library_toast::ToastInput {
             keys, pass: &pass, dt_us, admin: plx_plex::plex::session::peek().active_profile_is_admin(),
+            grouping: Some(prefs.grouping).filter(|_| prefs.on), playing,
         };
         let ready = self.stores.library_toast_pump(&input);
         self.start_store_jobs_of(StoreId::Notify);

@@ -59,11 +59,13 @@ use super::origin::Origin;
 use super::probe::Location;
 mod playback_options;
 pub use playback_options::{DetailAutoplay, DolbyVisionMode, InstantDpadSeeking, MarkerSkipMode, UriEngine};
+mod library_toast_prefs;
+pub use library_toast_prefs::{LibraryToastPrefs, ToastCorner, ToastGrouping, ToastSize};
 
 pub use prefs::{IntroSkipPref, CreditsSkipPref, DetailAutoplayPref, DolbyVisionModePref, InstantDpadSeekingPref, UriEnginePref, HoldHintTaughtPref, effective, effective_hud, own_prefs, persist_profile_hud, persist_profile_pref, put_own, stored_effective, stored_effective_hud, tenure, HudSelectionPref, AudioEnhancementsPref,
     DeckPressPref, DirectPlayModePref, HdrOverlayBrightnessPref, NextEpisodeModePref, Preferences, ProfilePrefs, ProfilePrefsPref,
     ProfilePrefsRecord, ProfileSetting, ProfileWrite, QualityPref, Row, Setting, SkipIntervalPref,
-    SubtitlePositionPref, SubtitleSizePref, SubtitleTonePref, TrailerAutoplayPref, HudEndTimePref, UiResolutionPref, UnderPostersPref};
+    SubtitlePositionPref, SubtitleSizePref, SubtitleTonePref, TrailerAutoplayPref, HudEndTimePref, UiResolutionPref, UnderPostersPref, LibraryToastPref};
 use prefs::ProfileMemory;
 use plx_os::tv::authority::{authority as storage_authority, Authority};
 use serde::de::DeserializeOwned;
@@ -2833,6 +2835,10 @@ impl Session {
 
     pub fn under_posters(&self) -> UnderPosters {
         self.prefs.under_posters
+    }
+
+    pub fn library_toast(&self) -> LibraryToastPrefs {
+        self.prefs.library_toast
     }
 
     pub fn hdr_overlay_brightness(&self) -> HdrOverlayBrightness {

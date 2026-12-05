@@ -1348,6 +1348,9 @@ pub(crate) fn settings_boot_page(target: &str) -> Option<plx_screens::family::Se
         "player-hud" => SettingsPage::PlayerHud,
         "audio" => SettingsPage::AudioSubtitles,
         "diagnostics" => SettingsPage::Diagnostics,
+        "library-toast" => SettingsPage::LibraryToast,
+        // root → New in your library → the grouping picker (`SettingsPage::boot_trail`)
+        "picker-toast-grouping" => SettingsPage::Picker(PickerKind::ToastGrouping),
         // Prints `overlay=legal`, the Legal index's word (a `DocumentPage` answers `word::LEGAL`), so no fps scene
         // selects on it.
         "about" => SettingsPage::About,

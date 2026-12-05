@@ -270,5 +270,20 @@
   "widgets.live.next_at": "Дальше в {time}",
   "widgets.live.entry_none": "Нет канала {number}",
   "widgets.live.entry_more": "ещё +{count} · ▲ ▼ для прокрутки",
-  "widgets.live.playing": "Идёт"
+  "widgets.live.playing": "Идёт",
+  "widgets.library_toast.now_in_plex": "Новое в Plex",
+  "widgets.library_toast.new_episode": "Новый эпизод · С{season} Э{episode}",
+  "widgets.library_toast.new_episodes": {
+    "one": "{count} новый эпизод",
+    "few": "{count} новых эпизода",
+    "many": "{count} новых эпизодов",
+    "other": "{count} нового эпизода"
+  },
+  "widgets.library_toast.new_items": {
+    "one": "{count} новинка",
+    "few": "{count} новинки",
+    "many": "{count} новинок",
+    "other": "{count} новинки"
+  },
+  "widgets.library_toast.season": "Сезон {number}"
 }

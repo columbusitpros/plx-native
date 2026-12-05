@@ -39,7 +39,7 @@
 use super::{
     DetailAutoplay, MarkerSkipMode, DolbyVisionMode, InstantDpadSeeking, UriEngine, DeckPress, DirectPlayMode, HdrOverlayBrightness, LastLibrary, LibraryOrder, LibraryViews, NativeAudioRefusal, NextEpisodeMode, OpaqueExtensions,
     PlaintextConsent, HoldHintTaught, PlaybackQuality, ServerKeyPin, Session, SkipInterval, SubtitleOffsetEntry, SubtitleOffsets, SubtitlePosition,
-    SubtitleSize, SubtitleTone, UiResolution, UnderPosters, VersionChoiceEntry, VersionChoices,
+    SubtitleSize, SubtitleTone, UiResolution, UnderPosters, VersionChoiceEntry, VersionChoices, LibraryToastPrefs,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -153,6 +153,12 @@ pub struct Preferences {
     /// committed replay fixtures included — serializes exactly as it did before.
     #[serde(default, deserialize_with = "de_soft_under_posters", skip_serializing_if = "is_default_under_posters")]
     pub under_posters: UnderPosters,
+    /// **The "new in your library" toast's settings** — see [`LibraryToastPrefs`]. A frozen fallback
+    /// like [`Preferences::under_posters`]. Absence is on, Default grouping and size, the card top
+    /// right and the pill bottom right. Skipped at the default so a session predating this field
+    /// serializes exactly as it did before.
+    #[serde(default, deserialize_with = "de_soft_library_toast", skip_serializing_if = "LibraryToastPrefs::is_default")]
+    pub library_toast: LibraryToastPrefs,
     /// Plex Pass per-track transcoder DSP preference (issue #266): dialog boost / loudness
     /// normalization. `NONE` by default and skipped on write while `NONE`, so every session
     /// persisted before the field existed — and every viewer who never opted in — round-trips
@@ -597,6 +603,8 @@ setting!(DeckPressPref: DeckPress = deck_press, "deck_press", Profile fallback L
     account false, live true, settings Some(SettingsWrite::Confirm), parse Soft);
 setting!(UnderPostersPref: UnderPosters = under_posters, "under_posters", Profile fallback LegacyInstallKey,
     account false, live true, settings Some(SettingsWrite::Confirm), parse Soft);
+setting!(LibraryToastPref: LibraryToastPrefs = library_toast, "library_toast", Profile fallback LegacyInstallKey,
+    account false, live true, settings Some(SettingsWrite::Optimistic), parse Soft);
 setting!(SubtitleSizePref: SubtitleSize = subtitle_size, "subtitle_size", Profile fallback LegacyInstallKey,
     account false, live true, settings Some(SettingsWrite::Optimistic), parse Soft);
 setting!(SubtitlePositionPref: SubtitlePosition = subtitle_position, "subtitle_position", Profile fallback LegacyInstallKey,
@@ -775,6 +783,7 @@ pub const DESCRIPTORS: &[Descriptor] = &[
     Descriptor::of::<CreditsSkipPref>(),
     Descriptor::of::<DeckPressPref>(),
     Descriptor::of::<UnderPostersPref>(),
+    Descriptor::of::<LibraryToastPref>(),
     Descriptor::of::<AudioEnhancementsPref>(),
     Descriptor::of::<HudSelectionPref>(),
     // A5: the remaining keys.
@@ -1722,6 +1731,16 @@ where
 }
 
 /// `skip_serializing_if` needs a function, not just `PartialEq` with `Default::default()`.
+/// The toast's settings soft-parse as a whole like [`de_soft_under_posters`]; each field inside
+/// softens on its own.
+fn de_soft_library_toast<'de, D>(d: D) -> Result<LibraryToastPrefs, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let Ok(v) = serde_json::Value::deserialize(d) else { return Ok(LibraryToastPrefs::default()) };
+    Ok(serde_json::from_value::<LibraryToastPrefs>(v).unwrap_or_default())
+}
+
 fn is_default_under_posters(v: &UnderPosters) -> bool {
     *v == UnderPosters::default()
 }

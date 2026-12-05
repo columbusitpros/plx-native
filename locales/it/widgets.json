@@ -266,5 +266,18 @@
   "widgets.live.next_at": "Dopo, alle {time}",
   "widgets.live.entry_none": "Nessun canale {number}",
   "widgets.live.entry_more": "+{count} altri · ▲ ▼ per scorrere",
-  "widgets.live.playing": "In riproduzione"
+  "widgets.live.playing": "In riproduzione",
+  "widgets.library_toast.now_in_plex": "Nuovo su Plex",
+  "widgets.library_toast.new_episode": "Nuovo episodio · S{season} E{episode}",
+  "widgets.library_toast.new_episodes": {
+    "one": "{count} nuovo episodio",
+    "many": "{count} nuovi episodi",
+    "other": "{count} nuovi episodi"
+  },
+  "widgets.library_toast.new_items": {
+    "one": "{count} nuovo elemento",
+    "many": "{count} nuovi elementi",
+    "other": "{count} nuovi elementi"
+  },
+  "widgets.library_toast.season": "Stagione {number}"
 }

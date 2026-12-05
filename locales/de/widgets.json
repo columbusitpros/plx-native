@@ -262,5 +262,16 @@
   "widgets.live.next_at": "Danach um {time}",
   "widgets.live.entry_none": "Kein Sender {number}",
   "widgets.live.entry_more": "+{count} weitere · ▲ ▼ zum Scrollen",
-  "widgets.live.playing": "Läuft"
+  "widgets.live.playing": "Läuft",
+  "widgets.library_toast.now_in_plex": "Neu in Plex",
+  "widgets.library_toast.new_episode": "Neue Folge · S{season} E{episode}",
+  "widgets.library_toast.new_episodes": {
+    "one": "{count} neue Folge",
+    "other": "{count} neue Folgen"
+  },
+  "widgets.library_toast.new_items": {
+    "one": "{count} neuer Titel",
+    "other": "{count} neue Titel"
+  },
+  "widgets.library_toast.season": "Staffel {number}"
 }

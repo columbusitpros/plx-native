@@ -62,6 +62,17 @@ fn every_field_readout_and_detail_fits_its_column_in_every_language() {
         for &quality in available_quality_ladder() {
             check_field_section(&format!("{tag} quality={quality:?}"), &playback(quality, DirectPlayMode::Auto), &mut out);
         }
+        // New in your library, on (every row) with each grouping, size and corner value it can read out.
+        {
+            use plx_plex::plex::session::{LibraryToastPrefs, ProfilePrefs, ToastCorner, ToastGrouping, ToastSize};
+            for (i, &corner) in ToastCorner::LADDER.iter().enumerate() {
+                let prefs = LibraryToastPrefs { grouping: ToastGrouping::LADDER[i % 3], size: ToastSize::LADDER[i % 3], card_corner: corner, pill_corner: corner, ..LibraryToastPrefs::DEFAULT };
+                let local = crate::registry::ScreenInputs { preferences: Some(ProfilePrefs { library_toast: Some(prefs), ..Default::default() }), ..Default::default() };
+                check_field_section(&format!("{tag} library_toast={prefs:?}"), &FieldListInputs { local: &local, kind: Kind::LibraryToast,
+                    quality: Quality::Original, direct_play: DirectPlayMode::Auto, prefs: None, busy: false, show_retry: false,
+                    marker_prefs: Default::default(), read_only: false }, &mut out);
+            }
+        }
         // Forced reads the Quality row's value as "Overridden".
         check_field_section(&format!("{tag} quality overridden detail"), &playback(Quality::Original, DirectPlayMode::Forced), &mut out);
         for direct_play in [DirectPlayMode::Auto, DirectPlayMode::Forced, DirectPlayMode::Disabled] {
@@ -140,9 +151,10 @@ fn every_picker_level_fits_its_column_in_every_language() {
     for language in SHIPPED {
         let _guard = language_on_this_thread_for_test(language);
         let tag = language.tag();
-        for kind in [Kind::Playback, Kind::AudioSubtitles] {
+        for kind in [Kind::Playback, Kind::AudioSubtitles, Kind::LibraryToast] {
             let prefs = AudioPreferences::default();
             let fields: &[PickerKind] = match kind {
+                Kind::LibraryToast => &[PickerKind::ToastOn, PickerKind::ToastGrouping, PickerKind::ToastSize, PickerKind::ToastCardCorner, PickerKind::ToastPillCorner],
                 Kind::Playback => &[PickerKind::Quality, PickerKind::DirectPlay, PickerKind::SubtitleSize, PickerKind::SubtitlePosition, PickerKind::SubtitleColor, PickerKind::NextEpisode, PickerKind::DeckPress, PickerKind::SkipInterval, PickerKind::InstantDpadSeeking, PickerKind::UriEngine, PickerKind::DolbyVision, PickerKind::IntroSkip, PickerKind::CreditsSkip],
                 Kind::AudioSubtitles => &[PickerKind::AudioLanguage, PickerKind::SubtitleMode, PickerKind::SubtitleLanguage, PickerKind::ForcedSubtitles],
             };
@@ -153,7 +165,7 @@ fn every_picker_level_fits_its_column_in_every_language() {
                 .collect();
             for field in fields {
                 let current = resolve_with_marker(field, Quality::Original, DirectPlayMode::Auto, Some(&prefs), marker_grants(), UiResolution::default(), crate::registry::empty_fixture());
-                let section = options_with_marker(field, Quality::Original, DirectPlayMode::Auto, Some(&prefs), marker_grants()).into_iter()
+                let section = options_with_marker(field, Quality::Original, DirectPlayMode::Auto, Some(&prefs), marker_grants(), crate::registry::empty_fixture()).into_iter()
                     .fold(Section::new(""), |section, (label, value)| section.row(Row::new(&label).checked(value == current)));
                 out.extend(table_of(section).app_fit_failures(frame_w(), &format!("{tag} {field:?} picker")));
             }
@@ -262,12 +274,13 @@ fn every_explanation_under_a_title_fits_the_column_in_every_language() {
     let layout = RouteLayout::screen();
     let all_fields = [PickerKind::Quality, PickerKind::DirectPlay, PickerKind::SubtitleSize, PickerKind::SubtitlePosition, PickerKind::SubtitleColor,
         PickerKind::NextEpisode, PickerKind::DeckPress, PickerKind::SkipInterval, PickerKind::InstantDpadSeeking, PickerKind::UriEngine, PickerKind::DolbyVision, PickerKind::DetailAutoplay, PickerKind::IntroSkip, PickerKind::CreditsSkip, PickerKind::UiResolution, PickerKind::AudioLanguage, PickerKind::SubtitleMode,
-        PickerKind::SubtitleLanguage, PickerKind::ForcedSubtitles];
+        PickerKind::SubtitleLanguage, PickerKind::ForcedSubtitles, PickerKind::ToastOn, PickerKind::ToastGrouping, PickerKind::ToastSize,
+        PickerKind::ToastCardCorner, PickerKind::ToastPillCorner];
     let mut out = Vec::new();
     for language in SHIPPED {
         let _guard = language_on_this_thread_for_test(language);
         let tag = language.tag();
-        let mut subjects = vec![Subject::Page(Kind::Playback), Subject::Page(Kind::AudioSubtitles)];
+        let mut subjects = vec![Subject::Page(Kind::Playback), Subject::Page(Kind::AudioSubtitles), Subject::Page(Kind::LibraryToast)];
         subjects.extend(all_fields.map(Subject::Picker));
         for subject in subjects {
             let title = match subject {

@@ -266,5 +266,18 @@
   "widgets.live.next_at": "A continuació, a les {time}",
   "widgets.live.entry_none": "Cap canal {number}",
   "widgets.live.entry_more": "+{count} més · ▲ ▼ per desplaçar",
-  "widgets.live.playing": "Reproduint"
+  "widgets.live.playing": "Reproduint",
+  "widgets.library_toast.now_in_plex": "Nou al Plex",
+  "widgets.library_toast.new_episode": "Episodi nou · T{season} E{episode}",
+  "widgets.library_toast.new_episodes": {
+    "one": "{count} episodi nou",
+    "many": "{count} episodis nous",
+    "other": "{count} episodis nous"
+  },
+  "widgets.library_toast.new_items": {
+    "one": "{count} element nou",
+    "many": "{count} elements nous",
+    "other": "{count} elements nous"
+  },
+  "widgets.library_toast.season": "Temporada {number}"
 }

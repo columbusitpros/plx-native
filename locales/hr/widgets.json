@@ -266,5 +266,18 @@
   "widgets.live.next_at": "Sljedeće u {time}",
   "widgets.live.entry_none": "Nema kanala {number}",
   "widgets.live.entry_more": "još +{count} · ▲ ▼ za pomicanje",
-  "widgets.live.playing": "Reproducira se"
+  "widgets.live.playing": "Reproducira se",
+  "widgets.library_toast.now_in_plex": "Novo u Plexu",
+  "widgets.library_toast.new_episode": "Nova epizoda · S{season} E{episode}",
+  "widgets.library_toast.new_episodes": {
+    "one": "{count} nova epizoda",
+    "few": "{count} nove epizode",
+    "other": "{count} novih epizoda"
+  },
+  "widgets.library_toast.new_items": {
+    "one": "{count} nova stavka",
+    "few": "{count} nove stavke",
+    "other": "{count} novih stavki"
+  },
+  "widgets.library_toast.season": "Sezona {number}"
 }

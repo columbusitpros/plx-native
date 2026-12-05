@@ -40,7 +40,7 @@ use plx_plex::plex::session::{
     DirectPlayModePref, HdrOverlayBrightness, HdrOverlayBrightnessPref, NextEpisodeMode, NextEpisodeModePref, Preferences, ProfilePrefs, ProfilePrefsRecord,
     ProfileSetting, ProfileWrite, QualityPref, Row, Setting, SkipInterval, SkipIntervalPref, SubtitlePosition,
     SubtitlePositionPref, SubtitleSize, SubtitleSizePref, SubtitleTone, SubtitleTonePref, TrailerAutoplayPref, HudEndTimePref, UnderPosters,
-    UnderPostersPref,
+    UnderPostersPref, LibraryToastPref, LibraryToastPrefs,
 };
 use plx_plex::plex::session::prefs::{
     MemoryEntry, ProfileKeyed, ProfileList, ProfileMemory, ProfileRecords, RecentChannelEntry, SettingsWrite, TrackMemoryEntry,
@@ -178,6 +178,18 @@ impl Packed for UnderPosters {
     }
 }
 
+/// The library toast's settings are nine bits ([`LibraryToastPrefs::pack`]); the seed is the
+/// default's own packing, so a read before any restore is on, Default grouping and size.
+impl Packed for LibraryToastPrefs {
+    const SEED: u16 = 0b1_1010_0000;
+    fn to_bits(self) -> u16 {
+        self.pack()
+    }
+    fn from_bits(b: u16) -> Self {
+        LibraryToastPrefs::unpack(b)
+    }
+}
+
 /// The hero trailer switch is one byte, 0 or 1. The seed is ON, the product default, so a read before
 /// any restore is what the install did before the setting existed.
 impl Packed for bool {
@@ -267,6 +279,11 @@ live_cell!(
     pub(super) UNDER_POSTERS: UnderPosters, "under posters preference"
 );
 live_cell!(
+    /// The "new in your library" toast's settings (Settings > System > New in your library). Read
+    /// once a frame by the application's toast pump and draw, through `route::library_toast`.
+    pub(super) LIBRARY_TOAST: LibraryToastPrefs, "library toast preference"
+);
+live_cell!(
     /// The client-rendered subtitle caption's text size.
     pub(super) SUBTITLE_SIZE: SubtitleSize, "subtitle size preference"
 );
@@ -345,6 +362,7 @@ live_setting!(CreditsSkipPref, CREDITS_SKIP, "credits skip");
 live_setting!(DolbyVisionModePref, DOLBY_VISION_MODE, "Dolby Vision mode");
 live_setting!(DeckPressPref, DECK_PRESS, "deck press");
 live_setting!(UnderPostersPref, UNDER_POSTERS, "under posters");
+live_setting!(LibraryToastPref, LIBRARY_TOAST, "library toast");
 live_setting!(SubtitleSizePref, SUBTITLE_SIZE, "subtitle size");
 live_setting!(SubtitlePositionPref, SUBTITLE_POSITION, "subtitle position");
 live_setting!(HdrOverlayBrightnessPref, HDR_OVERLAY_BRIGHTNESS, "HDR overlay brightness");
@@ -422,6 +440,7 @@ pub const LIVE_ROWS: &[LiveRow] = &[
     LiveRow::of::<CreditsSkipPref>(),
     LiveRow::of::<DeckPressPref>(),
     LiveRow::of::<UnderPostersPref>(),
+    LiveRow::of::<LibraryToastPref>(),
     LiveRow::of::<AudioEnhancementsPref>(),
     LiveRow::of::<TrailerAutoplayPref>(),
     LiveRow::of::<HudEndTimePref>(),
@@ -861,6 +880,7 @@ choices! {
     CreditsSkip => CreditsSkipPref,
     DeckPress => DeckPressPref,
     UnderPosters => UnderPostersPref,
+    LibraryToast => LibraryToastPref,
     DetailAutoplay => DetailAutoplayPref,
     HudEndTime => HudEndTimePref,
     SubtitleSize => SubtitleSizePref,
@@ -1017,6 +1037,9 @@ pub fn under_posters() -> UnderPosters { UnderPostersPref::live() }
 pub fn restore_under_posters(v: UnderPosters) { restore_live::<UnderPostersPref>(v) }
 /// Blocking persistence seam, as [`set_next_episode_mode`].
 pub fn set_under_posters(v: UnderPosters) -> bool { confirm::<UnderPostersPref>(v) }
+
+/// The "new in your library" toast's settings for the seated profile.
+pub fn library_toast() -> LibraryToastPrefs { LibraryToastPref::live() }
 
 pub fn subtitle_size() -> SubtitleSize { SubtitleSizePref::live() }
 pub fn restore_subtitle_size(size: SubtitleSize) { restore_live::<SubtitleSizePref>(size) }

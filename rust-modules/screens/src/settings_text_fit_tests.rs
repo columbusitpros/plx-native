@@ -43,6 +43,7 @@ pub(super) fn base_root_inputs() -> RootInputs {
         language: plx_os::i18n::Preference::System,
         under_posters: plx_plex::plex::session::UnderPosters::DEFAULT, plaintext: Vec::new(),
         library_order: plx_os::i18n::msg::library_order_value_server().to_string(),
+        library_toast: Some(true),
     }
 }
 
@@ -101,6 +102,10 @@ fn every_settings_row_fits_its_column_in_every_language() {
         ] {
             overflowing_root(&format!("{tag} detail_autoplay={detail_autoplay:?}"),
                 &RootInputs { detail_autoplay, ..base_root_inputs() }, &mut out);
+        }
+        for library_toast in [Some(false), None] {
+            overflowing_root(&format!("{tag} library_toast={library_toast:?}"),
+                &RootInputs { library_toast, ..base_root_inputs() }, &mut out);
         }
         overflowing_root(&format!("{tag} resolution row hidden"),
             &RootInputs { resolution_offered: false, ..base_root_inputs() }, &mut out);
