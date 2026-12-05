@@ -1,4 +1,4 @@
-//! **The "new in your library" toast** — a poster, a label and a title that appear for five seconds
+//! **The "new in your library" toast** — a poster, a label and a title that appear for eight seconds
 //! when the server has added something, then fade. Shared and non-interactive: it takes no key, owns
 //! no focus and has no dismiss, so every key keeps doing what it did (the lab upload read-out,
 //! `src/lab/toast.rs`, is the precedent). What it says and when it is announced are the data
@@ -15,7 +15,7 @@
 //! framebuffer to refract, and glass is never drawn over video (`docs/liquid-glass.md`,
 //! `ui/CLAUDE.md` "Glass, dim and dither").
 //!
-//! **Life is five seconds, never under** ([`LIFE_S`]). A title that does not fit rests
+//! **Life is eight seconds, never under** ([`LIFE_S`]). A title that does not fit rests
 //! [`marquee::TOAST`]'s beat (1 s), scrolls once to its end at 80 px/s
 //! ([`Marquee::reveal_once_at`]), rests the beat again and only then fades, so the whole title is
 //! read before the pop-up leaves. The title is never ellipsised. A label and a subline that do not
@@ -40,8 +40,8 @@ use crate::vstack::{Anchor, VStack};
 use crate::hstack::Item;
 use crate::{marquee, popover, theme, widgets, Painter, Rect, Spring};
 
-/// How long the toast stands before it fades, at least: 5 s.
-pub const LIFE_S: f32 = 5.0;
+/// How long the toast stands before it fades, at least: 8 s.
+pub const LIFE_S: f32 = 8.0;
 
 /// The card's size.
 pub const CARD_W: f32 = 596.0;
@@ -404,10 +404,10 @@ mod tests {
         assert_eq!(f.frame.y + f.frame.h, SCR_H - MARGIN_Y);
     }
 
-    /// A title that fits stands five seconds; one that does not stands the beat, its travel at
-    /// 80 px/s and the beat, and never less than five.
+    /// A title that fits stands eight seconds; one that does not stands the beat, its travel at
+    /// 80 px/s and the beat, and never less than eight.
     #[test]
-    fn a_clipped_title_lives_its_scroll_and_never_under_five_seconds() {
+    fn a_clipped_title_lives_its_scroll_and_never_under_eight_seconds() {
         let m = FixtureMeasure;
         let short = toast("Up");
         assert_eq!(short.life(Shape::Card, &m), LIFE_S);
@@ -416,19 +416,19 @@ mod tests {
         assert!(travel > 400.0, "the fixture: the title is far wider than its column");
         assert_eq!(long.life(Shape::Card, &m), 1.0 + travel / 80.0 + 1.0);
         let barely = toast(&"W".repeat(20));
-        assert_eq!(barely.life(Shape::Card, &m), LIFE_S, "a short scroll is still five seconds");
+        assert_eq!(barely.life(Shape::Card, &m), LIFE_S, "a short scroll is still eight seconds");
     }
 
     /// The toast fades in, stands its life, fades out and is gone.
     #[test]
-    fn the_toast_fades_in_stands_five_seconds_and_goes() {
+    fn the_toast_fades_in_stands_eight_seconds_and_goes() {
         let (mut t, mut clock) = (toast("Up"), 0);
         run(&mut t, &mut clock, 60, Shape::Card, false);
         assert!(t.opacity() > 0.99, "after a second it is fully in");
-        run(&mut t, &mut clock, 3 * 60, Shape::Card, false);
-        assert!(t.visible() && t.opacity() > 0.99, "and holds until the fifth second");
+        run(&mut t, &mut clock, 6 * 60, Shape::Card, false);
+        assert!(t.visible() && t.opacity() > 0.99, "and holds until the eighth second");
         assert!(!run(&mut t, &mut clock, 1, Shape::Card, false), "a toast at rest moves nothing, so asks for no frame");
-        run(&mut t, &mut clock, 2 * 60 + 90, Shape::Card, false);
+        run(&mut t, &mut clock, 60 + 90, Shape::Card, false);
         assert!(!t.visible(), "then it fades and is removed");
         assert!(!run(&mut t, &mut clock, 1, Shape::Card, false), "and a removed toast asks for no frame");
     }
