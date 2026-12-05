@@ -1553,6 +1553,7 @@ pub(crate) unsafe fn construct(
         modal_repeat,
         diagnostics: crate::app::diagnostics::Diagnostics::default(),
         lab_toast: Default::default(),
+        library_toast: Default::default(),
         player,
         adapters,
         repause_at,

@@ -2684,6 +2684,11 @@ fn start_jobs(&mut self, jobs: Vec<plx_data::stores::StoreJob>) -> usize {
         ready
     }
 
+    /// The toast the last pump made ready, once (`Stores::library_toast`).
+    pub(crate) fn take_library_toast(&mut self) -> Option<plx_data::stores::library_toast::Toast> {
+        self.stores.library_toast.take_toast()
+    }
+
     /// WILL background: the feed's connections are cancelled now and stay closed until resume.
     pub(crate) fn notify_suspend(&mut self) {
         self.stores.notify.suspend();

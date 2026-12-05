@@ -1195,5 +1195,49 @@
   "widgets.live.playing": {
     "value": "Playing",
     "description": "Number entry on Live TV: the small tag on the channel that is already on screen, so OK on it is never a silent no-op. One short word (MICRO, in a chip)."
+  },
+  "widgets.library_toast.now_in_plex": {
+    "value": "Now in Plex",
+    "translate": false,
+    "description": "Label above the title on the library toast, shown when one new movie arrived or the new items are of mixed shows. One short phrase, SECONDARY ink, at LABEL size on a 596 px card."
+  },
+  "widgets.library_toast.new_episode": {
+    "value": "New episode · S{season} E{episode}",
+    "translate": false,
+    "description": "Label on the library toast for one new episode: {season} and {episode} are the season and episode numbers. The title line carries the show; keep the S and E markers in every language only where the language writes them that way.",
+    "args": {
+      "season": "i64",
+      "episode": "i64"
+    }
+  },
+  "widgets.library_toast.new_episodes": {
+    "value": {
+      "one": "{count} new episode",
+      "other": "{count} new episodes"
+    },
+    "translate": false,
+    "description": "Label on the library toast when several new episodes of one show arrived; the title line carries the show.",
+    "args": {
+      "count": "i64"
+    }
+  },
+  "widgets.library_toast.new_items": {
+    "value": {
+      "one": "{count} new item",
+      "other": "{count} new items"
+    },
+    "translate": false,
+    "description": "Title line of the library toast when the new items are of mixed shows or kinds.",
+    "args": {
+      "count": "i64"
+    }
+  },
+  "widgets.library_toast.season": {
+    "value": "Season {number}",
+    "translate": false,
+    "description": "Third line of the library toast card when every new episode belongs to one season; {number} is that season's number.",
+    "args": {
+      "number": "i64"
+    }
   }
 }

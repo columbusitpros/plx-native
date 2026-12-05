@@ -71,6 +71,7 @@ pub mod input; // RESTRUCTURE (spec §2.2): the Input machine — owner of the p
 #[cfg(feature = "threadcheck")]
 pub mod runtime_warning;
 pub mod label;
+pub mod library_toast; // the "new in your library" toast: a glass card while browsing, a solid pill during playback; poster, label, title, five seconds
 pub mod linked_heading; // linked shelf-entry control: shared entry/heading geometry, focus and hits
 pub mod master_detail; // RESTRUCTURE (spec §10): reusable two-region focus/return/follow policy
 // Library is owned by screens::library; its legacy state/focus model is retired.

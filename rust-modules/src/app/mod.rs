@@ -56,6 +56,7 @@ pub(crate) mod words;
 pub(crate) mod page_title;
 pub(crate) mod clock;
 mod clock_notice;
+mod library_toast;
 mod server_security_notice;
 mod hint_taught;
 mod recorder;
@@ -176,6 +177,9 @@ pub(crate) struct App {
     /// `Diagnostics` doc says why — the panel takes no keys and draws at two different z-positions.
     pub(crate) diagnostics: diagnostics::Diagnostics,
     pub(crate) lab_toast: crate::lab::ToastObserver,
+    /// **The "new in your library" toast** (`ui::library_toast`): its words come from the data
+    /// layer's `LibraryToastStore` through `app/library_toast.rs`, drawn last on every route.
+    pub(crate) library_toast: plx_ui::library_toast::LibraryToast,
     /// **The Player machine** (restructure spec §2.2, phase 9): the playback session that was
     /// `route::decision::SESSION`, the app-switch lifecycle that was `App.foreground`, and this
     /// frame's tick. Reached as a parameter from here down — `plx_media::player::machine`'s doc says

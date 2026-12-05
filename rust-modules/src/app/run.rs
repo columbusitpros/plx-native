@@ -3209,7 +3209,11 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
             });
         let (resynced, endpoints) = app.runtime.bridge(&mut app.bridge).notify_pump(&content, shown);
         super::bridge::execute_endpoint_outcomes(&mut app.pages, endpoints);
-        app.runtime.bridge(&mut app.bridge).library_toast_pump((fr.dt * 1_000_000.0) as u32);
+        let toast_ready = app.runtime.bridge(&mut app.bridge).library_toast_pump((fr.dt * 1_000_000.0) as u32);
+        if super::library_toast::update(app, fr, toast_ready) {
+            app.pages.present.note_in_scope(plx_machine::present::Scope::Surface,
+                plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Lifecycle));
+        }
         if resynced {
             app.reread.resync(); // a lost stream: events were missed, every covered page is owed a re-read
         }
@@ -3346,7 +3350,7 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
             // read of loop state, so the closure only borrows; nothing is moved out of the loop.
             // An empty selected phase provides the profiler floor for this build; it
             // deliberately issues no GL commands between its two boundaries.
-            let App { runtime, bridge: retained, player, pages, glass, diagnostics, lab_toast, platform,
+            let App { runtime, bridge: retained, player, pages, glass, diagnostics, lab_toast, library_toast, platform,
                 #[cfg(feature = "threadcheck")] boot_initial,
                 #[cfg(feature = "devtools")] buffer_flip_count,
                 #[cfg(feature = "devtools")] fps_shown,
@@ -3540,6 +3544,8 @@ pub(crate) unsafe fn draw(app: &mut App, fr: &mut Frame) -> (i32, i32, i32, i32)
                     plx_ui::anim::draw_overlay(); // dev diagnostic overlay (all routes)
                                                      // The lab upload read-out, over everything, on every route — including the
                                                      // player, where the two branches above diverge and this one must not.
+                    // The library toast, over the page or the player and under the lab read-out.
+                    library_toast.draw(plx_ui::Painter::root(), bridge.measure());
                     crate::lab::draw(lab_toast, diagnostics.frame_if_shown());
                     #[cfg(feature = "threadcheck")]
                     plx_ui::runtime_warning::draw(boot_initial.is_some());
@@ -4261,6 +4267,7 @@ pub(in crate::app) mod lifecycle_regression_tests {
             modal_repeat: RepeatGate::IDLE,
             diagnostics: Default::default(),
         lab_toast: Default::default(),
+        library_toast: Default::default(),
             player: plx_media::player::machine::Player::new(),
             adapters: Adapters {
                 player: crate::app::adapters::backends::test_adapter(),

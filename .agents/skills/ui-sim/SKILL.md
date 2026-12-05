@@ -316,7 +316,7 @@ make screenshots SHOT_HERO_VARIANTS=1 # also home-hero-<film>.jpg for each hero 
   `libtype=recommended` first; the view scrolls to it),
   `libtype=<movies|shows|seasons|episodes|collections|recommended>` (the first four set the Show-menu
   type of the page's grid; `collections` and `recommended` press the header control that opens that
-  page; applied before `libgrid`/`libshelf`/`libmenu` act), `libmenu=<sortfilter|sort|filter|type>,<ms>`, and under `sim` `clockstop=<ms>`: the clock sink's clock stops at that
+  page; applied before `libgrid`/`libshelf`/`libmenu` act), `libmenu=<sortfilter|sort|filter|type>,<ms>`, `libtoast=<card|pill|episodes|items>,<ms>` (the library toast with fixed words once the page has rested; it keeps the loop awake for its five seconds, so capture it at a frame with `PLXNATIVE_SHOT_FRAME`, not `PLXNATIVE_SHOT_SETTLE`), and under `sim` `clockstop=<ms>`: the clock sink's clock stops at that
   position while the player stays PLAYING (Up Next only shows while playing; `autopause` would
   take it down). The settled capture waits for every armed seat, menu, clock stop and
   `autopause` pause to land, so a scene that seeks does not rest before it (a busy host can leave a

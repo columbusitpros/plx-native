@@ -36,6 +36,10 @@ pub(crate) struct ScreenshotArms {
     libgrid: SeatArm,
     libshelf: SeatArm,
     libmenu_done: bool,
+    /// `libtoast` has shown its toast, or refused its value.
+    libtoast_done: bool,
+    /// The shape `libtoast` forces on the toast, in place of the route's.
+    pub(crate) libtoast_shape: Option<plx_ui::library_toast::Shape>,
     libmenu_sent: Option<u32>,
     /// `clockstop`'s position, read once (`None` = not read yet), and whether it was reached.
     clockstop: Option<Option<u32>>,
@@ -58,6 +62,7 @@ impl ScreenshotArms {
             || !self.libgrid.done
             || !self.libshelf.done
             || !self.libmenu_done
+            || !self.libtoast_done
             || self.clockstop.is_none()
             || (matches!(self.clockstop, Some(Some(_))) && !self.clockstop_reached)
             || self.autopause != PauseDebt::Paid
@@ -386,6 +391,49 @@ pub(crate) fn libmenu_arm(app: &mut App, fr: &Frame) {
         app.scenarios.shots.libmenu_sent = Some(fr.now);
         crate::app::bridge::Bridge::library_command(&mut app.pages, LibraryCmd::OpenMenu(kind));
     }
+}
+
+/// `/tmp/plxnative-libtoast=<card|pill|episodes|items>[,<rest ms>]` — show the library toast with
+/// fixed words and the demo library's first poster once the page has been at rest `rest` ms
+/// ([`at_rest`]), whatever the route. A toast stands five seconds and keeps the loop awake while it does,
+/// so the settled capture (`PLXNATIVE_SHOT_SETTLE`) comes after it; capture it at a presented frame
+/// (`PLXNATIVE_SHOT_FRAME`) instead. `card` and `pill` name the movie toast in the shape the
+/// route would give it, forced: the simulator plays no video, so `pill` stands on the page it finds
+/// (the pill is solid, so over video it looks the same). `episodes` is the card for three new episodes
+/// of one show, `items` the card for a mixed batch. Logs when shown.
+pub(crate) fn libtoast_arm(app: &mut App, fr: &Frame) {
+    use plx_ui::library_toast::{Shape, Text};
+    if app.scenarios.shots.libtoast_done {
+        return;
+    }
+    let Some(v) = plx_base::devtrig::read("libtoast") else {
+        app.scenarios.shots.libtoast_done = true;
+        return;
+    };
+    let (name, rest) = parse_menu(&v);
+    if !at_rest(fr.now, rest, app.pages.present.last_change_ms(),
+        app.pages.present.changed() || plx_machine::motion::report::present_moving())
+    {
+        return;
+    }
+    // The demo library's first movie and first show (`tests/mock_pms.py`'s catalog numbering, 101 and 201).
+    let (movie, show) = ("/library/metadata/101/thumb/1", "/library/metadata/201/thumb/1");
+    let (shape, text) = match name {
+        "card" => (Shape::Card, Text::new("Now in Plex", "Home Alone 2: Lost in New York", "Home Alone 2: Lost in New York", None, 0, movie)),
+        "pill" => (Shape::Pill, Text::new("Now in Plex", "Home Alone 2: Lost in New York", "Home Alone 2: Lost in New York", None, 0, movie)),
+        "episodes" => (Shape::Card, Text::new("3 new episodes", "Spidey and His Amazing Friends", "Spidey and His Amazing Friends", Some("Season 5"), 0, show)),
+        "items" => (Shape::Card, Text::new("Now in Plex", "5 new items", "5 new items", None, 0, movie)),
+        _other => {
+            #[cfg(feature = "devtriggers")]
+            plx_base::eventlog::log(&format!("BADTRIGGER libtoast {_other:?}: expected card, pill, episodes or items"));
+            app.scenarios.shots.libtoast_done = true;
+            return;
+        }
+    };
+    app.library_toast.show(text, fr.now);
+    app.scenarios.shots.libtoast_shape = Some(shape);
+    plx_base::eventlog::log(&format!("libtoast: {name} shown"));
+    app.scenarios.shots.libtoast_done = true;
 }
 
 /// `/tmp/plxnative-clockstop=<ms>` — simulator only: stop the clock sink at that movie position

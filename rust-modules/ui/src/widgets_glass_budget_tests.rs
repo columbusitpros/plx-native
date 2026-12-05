@@ -316,6 +316,8 @@ fn live_glass_carries_no_private_source_policy() {
 /// band and the full-image preview's track/Back chrome — through `widgets.rs` — the standing hold hint's capsule (`hold_hint.rs`: a non-interactive
 /// standing note, the track's own material, budgeted by
 /// `hold_hint::tests::the_capsules_own_blur_region_fits_the_budget_and_never_meets_the_top_band`),
+/// the library toast's card (`library_toast.rs`: the track's material under the tab bar, budgeted by
+/// `library_toast::tests::the_cards_blur_region_is_within_five_percent_of_the_budget`),
 /// the library's scroll capsule (`scroll_capsule.rs`: the same standing container over the page
 /// the chrome tucked away from, budgeted by
 /// `scroll_capsule::tests::a_long_names_capsule_stays_inside_the_glass_region_budget`),
@@ -337,6 +339,10 @@ fn no_popover_panel_uses_the_blur_path_and_every_one_stands_on_the_field() {
         // the library's scroll capsule: the nav pill's live glass over the page it tucked away
         // from, one `Glass::DYNAMIC_BACKDROP.backdrop` call, region-budgeted
         "ui/src/scroll_capsule.rs",
+        // the library toast's card: the track's material under the tab bar, one
+        // `Glass::DYNAMIC_BACKDROP.backdrop` call, region 5% past the budget
+        // (`library_toast::tests::the_cards_blur_region_is_within_five_percent_of_the_budget`)
+        "ui/src/library_toast.rs",
         "ui/src/frame/glass.rs",
         "ui/src/frame/backdrop_tests.rs",
         "ui/src/glassload.rs",

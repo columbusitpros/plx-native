@@ -27,34 +27,44 @@
 use crate::{Painter, Rect};
 use std::cell::{Cell, RefCell};
 
-/// Glide speed, in px/s. Chosen to be readable from a couch rather than merely legible paused — a
-/// scrolling news-ticker speed blurs on a TV's own motion smoothing.
+/// Glide speed, in px/s, of every marquee but the library toast's ([`TOAST`]). Chosen to be readable
+/// from a couch rather than merely legible paused — a scrolling news-ticker speed blurs on a TV's own
+/// motion smoothing.
 pub const SPEED: f32 = 40.0;
+/// The library toast's glide speed: it holds the screen for 5 s and its title is read once, so it
+/// moves twice as fast as a focused run that loops until the viewer looks away.
+pub const TOAST_SPEED: f32 = 80.0;
 /// Air between the outgoing run's tail and its follower's head — enough that the two never read as
 /// one run with a repeated word running into itself.
 pub const GAP: f32 = 60.0;
 
-/// One marquee's timing. Everything but the rest beat is shared ([`SPEED`], [`GAP`]).
+/// One marquee's timing. The air between loops ([`GAP`]) is shared; the rest beat and the glide speed
+/// are per use.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Marquee {
     /// How long the run rests, left edge in the window, before it starts gliding — and again at
     /// the start of every loop.
     pub hold_ms: f32,
+    /// How fast the run glides, in px/s ([`SPEED`] unless the use says otherwise).
+    pub speed: f32,
 }
 
 /// A focused tile's title: long enough to read the opening words of an ordinary title before it
 /// moves.
-pub const TITLE: Marquee = Marquee { hold_ms: 1000.0 };
+pub const TITLE: Marquee = Marquee { hold_ms: 1000.0, speed: SPEED };
 /// A focused menu row's label. Longer than [`TITLE`]: a menu row is read while deciding, and its
 /// opening words (a release's title and year) are usually the part that tells two rows apart, so
 /// the run stays put for a couple of seconds before it scrolls to show the rest.
-pub const ROW: Marquee = Marquee { hold_ms: 2000.0 };
+pub const ROW: Marquee = Marquee { hold_ms: 2000.0, speed: SPEED };
+/// The library toast's title: the rest beat of a [`TITLE`], at [`TOAST_SPEED`], read once
+/// ([`Marquee::reveal_once`]).
+pub const TOAST: Marquee = Marquee { hold_ms: 1000.0, speed: TOAST_SPEED };
 
 impl Marquee {
     /// The horizontal offset at `t_ms` since this run became (or stayed) focused, for a run
     /// `text_w` px wide inside a `budget` px window. A pure function of elapsed time, so it is
     /// trivially testable and resettable — the caller just starts `t_ms` back at zero. `0` for the
-    /// first [`Self::hold_ms`], then a glide at [`SPEED`] until the run plus [`GAP`] of air has
+    /// first [`Self::hold_ms`], then a glide at [`Self::speed`] until the run plus [`GAP`] of air has
     /// fully passed, then loops. A run that fits (`text_w <= budget`) is inert at every `t_ms`.
     pub fn x(&self, t_ms: f32, text_w: f32, budget: f32) -> f32 {
         self.x_in(t_ms, text_w, budget, text_w)
@@ -75,7 +85,7 @@ impl Marquee {
         if t < self.hold_ms {
             0.0
         } else {
-            ((t - self.hold_ms) / 1000.0 * SPEED).min(text_w + GAP)
+            ((t - self.hold_ms) / 1000.0 * self.speed).min(text_w + GAP)
         }
     }
 
@@ -94,13 +104,13 @@ impl Marquee {
             return false;
         }
         let t = t_ms.max(0.0) % self.period(cycle_w.max(text_w));
-        t >= self.hold_ms && (t - self.hold_ms) / 1000.0 * SPEED < text_w + GAP
+        t >= self.hold_ms && (t - self.hold_ms) / 1000.0 * self.speed < text_w + GAP
     }
 
     /// Move an overflowing line just far enough to reveal its end, then stop. Used by the
     /// paused player title; unlike a focused tile's marquee, this never loops or wraps.
     pub fn reveal_once(&self, t_ms: f32, text_w: f32, budget: f32) -> f32 {
-        ((t_ms - self.hold_ms).max(0.0) / 1000.0 * SPEED)
+        ((t_ms - self.hold_ms).max(0.0) / 1000.0 * self.speed)
             .min((text_w - budget).max(0.0))
     }
 
@@ -122,7 +132,7 @@ impl Marquee {
     /// One full cycle in ms — the rest beat plus the glide that carries the run and its [`GAP`]
     /// fully past. The ONE place the period is spelled.
     pub fn period(&self, text_w: f32) -> f32 {
-        self.hold_ms + (text_w + GAP) / SPEED * 1000.0
+        self.hold_ms + (text_w + GAP) / self.speed * 1000.0
     }
 
     /// Fold the `f64` clock onto one period BEFORE it becomes an `f32`. An `f32` of a six-day-old
@@ -334,6 +344,17 @@ mod tests {
         assert_eq!(m.reveal_once(m.hold_ms + 20_000.0, 500.0, 200.0), 300.0);
         assert_eq!(m.reveal_once(1_000_000.0, 500.0, 200.0), 300.0);
         assert_eq!(m.reveal_once(1_000_000.0, 100.0, 200.0), 0.0);
+    }
+
+    /// The toast's title glides twice as fast as a tile's, from the same rest beat, and stops at its end.
+    #[test]
+    fn the_toast_title_glides_twice_as_fast_as_a_tile_title_and_stops_at_its_end() {
+        let (w, budget) = (500.0, 200.0);
+        assert_eq!(TOAST.hold_ms, TITLE.hold_ms);
+        let t = TITLE.hold_ms + 1000.0;
+        assert_eq!(TOAST.reveal_once(t, w, budget), 80.0);
+        assert_eq!(TITLE.reveal_once(t, w, budget), 40.0);
+        assert_eq!(TOAST.reveal_once(1e6, w, budget), w - budget);
     }
 
     /// A fitting run never moves and never reports.

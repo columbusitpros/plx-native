@@ -1,0 +1,68 @@
+//! **The "new in your library" toast's words and its place in the frame** (`ui::library_toast`
+//! draws them). The data layer decides when something is announced and hands over one
+//! `stores::library_toast::Toast`; this reads it into the three lines the widget draws and steps the
+//! widget once a frame with the two facts only the application has: whether a video is playing and
+//! whether the player's controls are up (the pill waits for them, `ui/library_toast.rs`).
+//!
+//! One new item names itself (an episode its show, its season and episode and its own title);
+//! several episodes of one show name the show and the count, and the season when they share one;
+//! anything else is a count ("5 new items"). The poster is the first item's `thumb`, which for an
+//! episode is its show's poster (`pms::parse_item`), drawn through the one poster path
+//! (`widgets::draw_card`), so no image is loaded here.
+
+use plx_data::pms::{PmsMovie, KIND_EPISODE};
+use plx_data::stores::library_toast::Toast;
+use plx_os::i18n::msg;
+use plx_ui::library_toast::{Shape, Text};
+
+use super::{bridge, run::Frame, App};
+
+/// What `toast` says, or `None` when the server answered none of its items.
+pub(crate) fn text_of(toast: &Toast) -> Option<Text> {
+    let first = toast.items.first()?;
+    let sid = toast.sid.raw();
+    let named = |m: &PmsMovie| if m.show_title.is_empty() { m.title.clone() } else { m.show_title.clone() };
+    if toast.total == 1 {
+        let numbered = first.kind == KIND_EPISODE && first.season_index > 0 && first.ep_index > 0;
+        if !numbered {
+            let label = msg::widgets_library_toast_now_in_plex();
+            return Some(Text::new(label, &first.title, &first.title, None, sid, &first.thumb));
+        }
+        let label = msg::widgets_library_toast_new_episode(i64::from(first.season_index), i64::from(first.ep_index));
+        let show = named(first);
+        let pill = format!("{show}: {}", first.title);
+        return Some(Text::new(&label, &show, &pill, Some(&first.title), sid, &first.thumb));
+    }
+    let one_show = first.kind == KIND_EPISODE
+        && toast.items.iter().all(|m| m.kind == KIND_EPISODE && m.show_rk == first.show_rk)
+        && toast.groups.iter().all(|g| g.root_id.is_some() && g.root_id == toast.groups[0].root_id);
+    if one_show {
+        let show = named(first);
+        let season = (toast.groups.len() == 1 && first.season_index > 0)
+            .then(|| msg::widgets_library_toast_season(i64::from(first.season_index)));
+        let label = msg::widgets_library_toast_new_episodes(toast.total as i64);
+        return Some(Text::new(&label, &show, &show, season.as_deref(), sid, &first.thumb));
+    }
+    let title = msg::widgets_library_toast_new_items(toast.total as i64);
+    Some(Text::new(msg::widgets_library_toast_now_in_plex(), &title, &title, None, sid, &first.thumb))
+}
+
+/// One frame: take a toast the pump made ready, then step the widget. `true` when the toast changed
+/// what is on screen, so the loop owes a frame.
+pub(crate) fn update(app: &mut App, fr: &Frame, ready: bool) -> bool {
+    let mut bridge = app.runtime.bridge(&mut app.bridge);
+    if ready {
+        if let Some(text) = bridge.take_library_toast().as_ref().and_then(text_of) {
+            app.library_toast.show(text, fr.now);
+        }
+    }
+    // `libtoast` (a dev trigger) forces a shape: the simulator plays no video, so it has no route to read one from.
+    let (shape, held) = if let Some(shape) = app.scenarios.shots.libtoast_shape {
+        (shape, false)
+    } else if fr.player {
+        (Shape::Pill, bridge::player(&app.pages).is_some_and(|p| p.hud_up(&app.player.session, fr.now)))
+    } else {
+        (Shape::Card, false)
+    };
+    app.library_toast.step(fr.now, fr.dt, shape, held, bridge.measure())
+}

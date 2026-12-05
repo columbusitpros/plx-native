@@ -1354,6 +1354,21 @@ pub const HINT_GLASS_TOP: [f32; 4] = scrim_black(0.60);
 /// the glass never runs heavier than the flat capsule it replaces (the same bound the track's own
 /// spread taper enforces).
 pub const HINT_GLASS_BOT: [f32; 4] = TAB_TRACK_TOP;
+/// The library toast card's flat ground, top stop: the tab track's own material ([`TAB_TRACK_TOP`]),
+/// worn where the renderer refuses the card's glass (blur latched off, a frozen host, no render
+/// target). The card stands in the track's chrome band and has to read as the same object.
+pub const TOAST_CARD_TOP: [f32; 4] = TAB_TRACK_TOP;
+/// The library toast card's flat ground, bottom stop — see [`TOAST_CARD_TOP`].
+pub const TOAST_CARD_BOT: [f32; 4] = TAB_TRACK_BOT;
+/// The library toast pill's ground, top stop: the player panel's own opaque sheet ([`PANEL_TOP`]).
+/// Over video there is no glass (the picture is a hardware plane, `docs/liquid-glass.md`), so the
+/// pill is as solid as the player's other panels and survives a bright frame.
+pub const TOAST_PILL_TOP: [f32; 4] = PANEL_TOP;
+/// The library toast pill's ground, bottom stop — see [`TOAST_PILL_TOP`].
+pub const TOAST_PILL_BOT: [f32; 4] = PANEL_BOT;
+/// The library toast's label ("Now in Plex", "3 new episodes") and its subline ("Season 5"): one
+/// step quieter than the title it sits beside.
+pub const TOAST_LABEL: [f32; 4] = TEXT_SECONDARY;
 /// The track material's two weights, exposed as alphas because the focused **profile chip** wears
 /// the same material and FADES it in with its unfurl (`scrim_black(A * e)`) — one material and one
 /// pair of weights whether it is painted at full strength or on the way in, which is what keeps the
