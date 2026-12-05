@@ -1,6 +1,8 @@
 name: fork build
 
 on:
+  push:
+    branches: [ci/fork-build]
   workflow_dispatch:
 
 jobs:
