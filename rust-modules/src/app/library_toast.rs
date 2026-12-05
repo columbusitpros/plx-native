@@ -51,6 +51,15 @@ pub(crate) fn text_of(toast: &Toast) -> Option<Text> {
 /// what is on screen, so the loop owes a frame.
 pub(crate) fn update(app: &mut App, fr: &Frame, ready: bool) -> bool {
     let mut bridge = app.runtime.bridge(&mut app.bridge);
+    #[cfg(feature = "devtriggers")]
+    if demo::take() {
+        // A synthetic toast through the same `text_of` and `show` a real one takes.
+        let sample = PmsMovie { title: "Library toast sample".to_owned(), ..Default::default() };
+        let toast = Toast { sid: plx_plex::plex::ServerId::from_raw(0), total: 1, items: vec![sample], groups: Vec::new() };
+        if let Some(text) = text_of(&toast) {
+            app.library_toast.show(text, fr.now);
+        }
+    }
     if ready {
         if let Some(text) = bridge.take_library_toast().as_ref().and_then(text_of) {
             app.library_toast.show(text, fr.now);
@@ -64,5 +73,62 @@ pub(crate) fn update(app: &mut App, fr: &Frame, ready: bool) -> bool {
     } else {
         (Shape::Card, false)
     };
+    #[cfg(feature = "devtriggers")]
+    demo::trace(ready, shape, held, app.library_toast.visible(), fr.now);
     app.library_toast.step(fr.now, fr.dt, shape, held, bridge.measure())
+}
+
+/// **The debug-build on-demand trigger** (`devtriggers` only, so no release build has it): the
+/// remote's BLUE button queues one sample toast, shown by [`update`] on the next frame in the shape
+/// the route gives it and waiting for the player's controls like a real one.
+#[cfg(feature = "devtriggers")]
+mod demo {
+    use plx_ui::library_toast::Shape;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static QUEUED: AtomicBool = AtomicBool::new(false);
+
+    pub(super) fn queue() {
+        QUEUED.store(true, Ordering::Relaxed);
+    }
+
+    /// The event log's view of the toast's stages (pump ready, shape, held, standing), one line per change.
+    pub(super) fn trace(ready: bool, shape: Shape, held: bool, standing: bool, now: u32) {
+        use std::sync::atomic::AtomicU32;
+        static LAST: AtomicU32 = AtomicU32::new(0);
+        let word = u32::from(ready) | (u32::from(shape == Shape::Pill) << 1) | (u32::from(held) << 2) | (u32::from(standing) << 3);
+        if standing || ready {
+            if LAST.swap(word, Ordering::Relaxed) != word {
+                plx_base::eventlog::log(&format!("libtoast: ready={ready} pill={} held={held} standing={standing} now={now}", shape == Shape::Pill));
+            }
+        } else {
+            LAST.store(0, Ordering::Relaxed);
+        }
+    }
+
+    pub(super) fn take() -> bool {
+        QUEUED.swap(false, Ordering::Relaxed)
+    }
+}
+
+/// LG's BLUE colour button: `wcode` 489 with `sym` 0 (`docs/remote-keys.md` §9). No page or the player binds it.
+#[cfg(feature = "devtriggers")]
+pub(crate) fn demo_key(sym: u32, wcode: u32) -> bool {
+    let blue = sym == 0 && wcode == 489;
+    if blue {
+        demo::queue();
+    }
+    blue
+}
+
+#[cfg(test)]
+mod tests {
+    /// A slow frame (a video playing on this set) counts its real time toward the toast's waits, which the
+    /// animation `dt`'s 50 ms clamp did not: at 8 frames a second the 30 s quiet wait took a minute.
+    #[test]
+    fn a_slow_frame_counts_its_real_time() {
+        assert_eq!(super::super::run::wall_ms_for_test(1_125, 1_000), 125);
+        assert_eq!(super::super::run::wall_ms_for_test(1_000, 0), 0);
+        assert_eq!(super::super::run::wall_ms_for_test(90_000, 1_000), 1_000);
+    }
 }

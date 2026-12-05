@@ -2668,7 +2668,7 @@ fn start_jobs(&mut self, jobs: Vec<plx_data::stores::StoreJob>) -> usize {
 
     /// One frame of the library toast (`stores::library_toast`): the profile, the servers' Plex Pass
     /// and the keys are read here and handed to the step as values, and the lookup it emitted is
-    /// started in this call. `dt_us` is the frame's time. `true` when a toast became ready for
+    /// started in this call. `dt_us` is the frame's wall time (`Frame::wall_ms`, not the clamped animation `dt`: a slow frame must not stretch the toast's waits). `true` when a toast became ready for
     /// [`Stores::library_toast`]'s `take_toast`.
     pub(crate) fn library_toast_pump(&mut self, dt_us: u32) -> bool {
         super::adapters::stores::refill_client_keys(&mut self.retained.client_keys);

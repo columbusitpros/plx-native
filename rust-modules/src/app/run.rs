@@ -69,6 +69,9 @@ pub(crate) struct Frame {
     pub(crate) now: u32,
     /// Seconds since the previous frame's `now`, clamped to 50 ms (the animation timestep).
     pub(crate) dt: f32,
+    /// Milliseconds since the previous frame's `now`, NOT clamped to the animation timestep (at most
+    /// [`WALL_MS_MAX`], so a sleep is not a jump). The clock for waits that are real time, not springs.
+    pub(crate) wall_ms: u32,
     /// Something under a modal surface is still moving (its host must not freeze yet).
     pub(crate) underlay_moving: bool,
     /// The route is the player. NOT the present-gate question, which is
@@ -87,12 +90,24 @@ pub(crate) struct Frame {
     tree_report: Option<plx_ui::dispatch::FrameReport>,
 }
 
+/// The longest one frame counts toward [`Frame::wall_ms`]: a stall counts, a suspend does not.
+const WALL_MS_MAX: u32 = 1_000;
+
+/// [`Frame::wall_ms`] for a frame at `now` after one at `prev` (0 before the first).
+fn wall_ms(now: u32, prev: u32) -> u32 {
+    if prev == 0 { 0 } else { now.wrapping_sub(prev).min(WALL_MS_MAX) }
+}
+
+#[cfg(test)]
+pub(crate) fn wall_ms_for_test(now: u32, prev: u32) -> u32 { wall_ms(now, prev) }
+
 impl Frame {
     pub(crate) fn begin(ps: &plx_media::route::PlaybackSession, meta: plx_data::metadata::MetadataView<'_>) -> Frame {
         Frame {
             ctrl: plx_appkit::player_hud::slot(ps, meta),
             now: 0,
             dt: 0.0,
+            wall_ms: 0,
             underlay_moving: false,
             player: false,
             present: false,
@@ -428,6 +443,7 @@ fn clock_and_press(app: &mut App, fr: &mut Frame) {
     if app.boot_initial.is_some() && app.prev == 0 {
         plx_base::eventlog::log(&format!("bootstrap: first-loop tree={:016x} now={}", app.pages.state_hash(), fr.now));
     }
+    fr.wall_ms = wall_ms(fr.now, app.prev);
     fr.dt = {
         let mut d = if app.prev != 0 {
             fr.now.wrapping_sub(app.prev) as f32 / 1000.0
@@ -1589,6 +1605,13 @@ unsafe fn ingest_key(app: &mut App, press: KeyPress) {
         // still physically held after the restore read as a FRESH press on its next
         // hardware auto-repeat, firing the input ladder for real a tick after the restore.
         app.down_sym = sym;
+        return;
+    }
+    // DEBUG BUILDS ONLY (`devtriggers`): the remote's BLUE button (wcode 489, `docs/remote-keys.md` §9;
+    // bound nowhere else) shows a sample library toast through the real path. Above the HUD wake
+    // below, so a press while the HUD is down does not raise it.
+    #[cfg(feature = "devtriggers")]
+    if super::library_toast::demo_key(sym, wcode) {
         return;
     }
     let viewer_paused = viewer_paused_for(&app.player.session, &app.adapters.player);
@@ -3209,7 +3232,7 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
             });
         let (resynced, endpoints) = app.runtime.bridge(&mut app.bridge).notify_pump(&content, shown);
         super::bridge::execute_endpoint_outcomes(&mut app.pages, endpoints);
-        let toast_ready = app.runtime.bridge(&mut app.bridge).library_toast_pump((fr.dt * 1_000_000.0) as u32);
+        let toast_ready = app.runtime.bridge(&mut app.bridge).library_toast_pump(fr.wall_ms * 1_000);
         if super::library_toast::update(app, fr, toast_ready) {
             app.pages.present.note_in_scope(plx_machine::present::Scope::Surface,
                 plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Lifecycle));
