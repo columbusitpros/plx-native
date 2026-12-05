@@ -27,7 +27,7 @@
 //! a flapping feed backs off instead of resetting on its first frame and resyncs once per
 //! escalation, the rest waiting until it has stayed live for a while.
 
-use plx_plex::plex::notify::{LibraryEntry, LibraryKind, Notification, NotifyEnd, PlaySession};
+use plx_plex::plex::notify::{ActivityEntry, LibraryEntry, LibraryKind, Notification, NotifyEnd, PlaySession};
 use plx_plex::plex::ServerId;
 use plx_plex::plex::{ClientKey, ClientKeys};
 use plx_machine::machine::{Addr, MachineId, RequestId};
@@ -158,6 +158,7 @@ impl Conn {
         };
         let mut sessions = Vec::new();
         let mut library = Vec::new();
+        let mut feed = NotifyFeed { sid: self.sid, library: Vec::new(), activity: Vec::new() };
         for (key, n) in events {
             if key != self.key {
                 continue;
@@ -174,8 +175,12 @@ impl Conn {
             }
             match n {
                 Notification::Play(mut s) => sessions.append(&mut s),
-                Notification::Library(e) => library.extend(e.into_iter().filter(|e| e.kind != LibraryKind::Episode)),
-                Notification::Activity(_) | Notification::Ping | Notification::Ignored => {}
+                Notification::Library(e) => {
+                    feed.library.extend(e.iter().cloned());
+                    library.extend(e.into_iter().filter(|e| e.kind != LibraryKind::Episode));
+                }
+                Notification::Activity(a) => feed.activity.extend(a),
+                Notification::Ping | Notification::Ignored => {}
             }
         }
         if self.state == State::Live && frame.saturating_sub(self.live_since) >= STABLE_FRAMES {
@@ -191,6 +196,9 @@ impl Conn {
         }
         if !library.is_empty() {
             out.library.push(NotifyLibrary { sid: self.sid, entries: library });
+        }
+        if !feed.library.is_empty() || !feed.activity.is_empty() {
+            out.feed.push(feed);
         }
         if let Some(end) = end {
             self.link = None;
@@ -240,6 +248,18 @@ pub struct NotifyOut {
     /// Servers whose library entry in `library` is a change this client made and the server confirmed (a
     /// delete the viewer asked for): it is one change, not a feed to wait out, so its refreshes are not held.
     pub confirmed: Vec<ServerId>,
+    /// What the library-toast store reads (`stores::library_toast`): each server's library entries of
+    /// every kind (episodes included, which `library` leaves out) and its intro and credits activity,
+    /// in arrival order. A feed the screens' refreshes never see.
+    pub feed: Vec<NotifyFeed>,
+}
+
+/// One server's library entries and detection activity of one pump (never both empty).
+#[derive(Debug, PartialEq)]
+pub struct NotifyFeed {
+    pub sid: ServerId,
+    pub library: Vec<LibraryEntry>,
+    pub activity: Vec<ActivityEntry>,
 }
 
 /// A server's finished movie and show creates and deletes (never empty).

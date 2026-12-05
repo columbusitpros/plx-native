@@ -1717,7 +1717,8 @@ and added again under another a few seconds later. A movie's delete has NOT been
 The parser keeps an entry only when `itemID`, `type` and `state` are present (numbers as numbers or
 numeric strings), `type` is 1 or 2, the `identifier`, when present, is the library plugin's and
 `state` is 5 with neither `metadataState` nor `mediaState` (created) or 9 (deleted); every
-other frame is dropped. `type` is 1, 2 or 4 (a movie, a show, an episode). The community `NotificationContainer`
+other frame is dropped. `type` is 1, 2 or 4 (a movie, a show, an episode). The entry keeps the frame's `title`, which
+is the join to an episode's credits `activity` and the only sign that a delete and a later create are one moved file. The community `NotificationContainer`
 envelope with an array is still read. An `itemID` is the item's `ratingKey` on that server, not a guid. The
 fixtures (`rust-modules/plex/src/plex/notify/fixtures.rs`) are this shape with synthetic titles and ids.
 

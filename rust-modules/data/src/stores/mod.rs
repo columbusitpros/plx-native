@@ -71,6 +71,7 @@ pub mod notify_job;
 pub mod notify_map;
 pub mod person;
 pub mod collection;
+pub mod library_toast;
 pub mod livetv;
 pub(crate) mod deck;
 pub(crate) mod deck_group;
@@ -109,6 +110,9 @@ pub struct Stores {
     /// The PMS notification feed's owner. Ships on for owned servers (`notify::NOTIFY_ENABLED`); no `StoreId`, no
     /// `StoreCmd`: the application pumps it and tells it the lifecycle (`Bridge::notify_*`).
     pub notify: notify::NotifyStore,
+    /// What the feed's finished library entries owe the toast (`library_toast`). Its lookup job is
+    /// addressed to `StoreId::Notify`: no `StoreId` or `StoreCmd` of its own.
+    pub library_toast: library_toast::LibraryToastStore,
     /// What the feed's play-state hints owe the screens (`notify_map`); nothing is read until it is
     /// pumped with the pages on the stack.
     notify_map: notify_map::NotifyMap,
@@ -140,6 +144,7 @@ impl Default for Stores {
             watchlist: watchlist::WatchlistStore::default(),
             catalog: catalog::CatalogStore::default(),
             notify: notify::NotifyStore::default(),
+            library_toast: Default::default(),
             notify_map: Default::default(),
             view_ledger: Default::default(),
             network_held: false,
@@ -320,7 +325,11 @@ pub fn person_pump(&mut self, input: &crate::person::PersonInput<'_>) -> bool {
     #[must_use]
     pub fn take_jobs_of(&mut self, id: StoreId) -> Vec<StoreJob> {
         match id {
-            StoreId::Notify => self.notify.take_jobs(),
+            StoreId::Notify => {
+                let mut jobs = self.notify.take_jobs();
+                jobs.extend(self.library_toast.take_jobs());
+                jobs
+            }
             StoreId::LiveTv => self.livetv.take_jobs(),
             StoreId::Watchlist => self.watchlist.take_jobs(),
             StoreId::Metadata => self.metadata.take_jobs(),
@@ -346,7 +355,7 @@ pub fn person_pump(&mut self, input: &crate::person::PersonInput<'_>) -> bool {
 
     fn has_jobs_of(&self, id: StoreId) -> bool {
         match id {
-            StoreId::Notify => self.notify.has_jobs(),
+            StoreId::Notify => self.notify.has_jobs() || self.library_toast.has_jobs(),
             StoreId::LiveTv => self.livetv.has_jobs(),
             StoreId::Watchlist => self.watchlist.has_jobs(),
             StoreId::Metadata => self.metadata.has_jobs(),
@@ -455,6 +464,7 @@ pub fn person_pump(&mut self, input: &crate::person::PersonInput<'_>) -> bool {
             self.reconcile.reset();
             self.notify.reset();
             self.notify_map.reset();
+            self.library_toast.reset();
         }
         let browse = std::rc::Rc::clone(&self.browse);
         let hubs = &mut self.hubs;
@@ -535,6 +545,14 @@ pub fn person_pump(&mut self, input: &crate::person::PersonInput<'_>) -> bool {
     }
     pub fn notify_end(&mut self, pass: notify::NotifyPass) -> notify::NotifyOut {
         let _step = plx_base::step::StepScope::enter(); self.notify.end(pass) }
+
+    /// One frame of the library toast: read what the feed brought, take the lookup's answer and
+    /// emit the next lookup. It does NOT start the job it emitted: the one production caller is
+    /// `Bridge::library_toast_pump`, which drains in the same call. `true` when a toast became ready.
+    pub fn library_toast_pump(&mut self, input: &library_toast::ToastInput<'_>) -> bool {
+        let _step = plx_base::step::StepScope::enter();
+        self.library_toast.pump(&self.landgate, input)
+    }
 
     /// Hold (`true`) or release the view-state reconcile network work; see [`Stores::network_held`].
     /// Patches are not held: what the stores already show keeps changing while the player is up.
@@ -831,6 +849,10 @@ pub enum StoreJob {
     WatchlistResolve(plx_machine::job::Job<watchlist_job::ResolveReq>, watchlist_job::ResolvePort),
     WatchlistWrite(plx_machine::job::Job<watchlist_job::WriteReq>, watchlist_job::WritePort),
     NotifyStream(plx_machine::job::Job<notify_job::NotifyStreamReq>, notify_job::NotifyStreamPort),
+    /// One toast's lookup: the title and poster of the first items of a batch of new library items
+    /// (`library_toast`), addressed by the toast's generation. One is out at a time. Not on the
+    /// tape. Filed under `StoreId::Notify`, whose landing slot it shares.
+    LibraryToast(plx_machine::job::Job<library_toast::LibraryToastReq>, library_toast::LibraryToastPort),
     /// One detail fetch (`MetadataCmd::RequestDetail`), addressed by its request generation.
     Detail(plx_machine::job::Job<crate::metadata::DetailReq>, crate::metadata::DetailPort),
     /// One collection page request (resolve, header or children), emitted by the Collection pump
@@ -953,7 +975,7 @@ impl StoreJob {
             Self::BrowseDiscovery(..) => Admission::Home,
             Self::LiveTv(..)
             | Self::WatchlistList(..) | Self::WatchlistRematch(..) | Self::WatchlistDelta(..)
-            | Self::WatchlistResolve(..) | Self::WatchlistWrite(..) | Self::NotifyStream(..)
+            | Self::WatchlistResolve(..) | Self::WatchlistWrite(..) | Self::NotifyStream(..) | Self::LibraryToast(..)
             | Self::Catalog(..)
             | Self::SubtitleSearch(..)
             | Self::ViewReconcile(..)
@@ -977,7 +999,7 @@ impl StoreJob {
             Self::Collection(..) => StoreId::Collection,
             Self::LiveTv(..) => StoreId::LiveTv,
             Self::Person(..) => StoreId::Person,
-            Self::NotifyStream(..) => StoreId::Notify,
+            Self::NotifyStream(..) | Self::LibraryToast(..) => StoreId::Notify,
             Self::WatchlistList(..) | Self::WatchlistRematch(..) | Self::WatchlistDelta(..)
             | Self::WatchlistResolve(..) | Self::WatchlistWrite(..) => StoreId::Watchlist,
             Self::Catalog(..) => StoreId::Catalog,

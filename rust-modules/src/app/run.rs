@@ -3209,6 +3209,7 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
             });
         let (resynced, endpoints) = app.runtime.bridge(&mut app.bridge).notify_pump(&content, shown);
         super::bridge::execute_endpoint_outcomes(&mut app.pages, endpoints);
+        app.runtime.bridge(&mut app.bridge).library_toast_pump((fr.dt * 1_000_000.0) as u32);
         if resynced {
             app.reread.resync(); // a lost stream: events were missed, every covered page is owed a re-read
         }

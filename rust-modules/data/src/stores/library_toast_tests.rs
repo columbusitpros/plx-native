@@ -1,0 +1,270 @@
+//! The toast's policy against scrubbed feed values: no registry, no worker, time from `dt` alone.
+
+use super::*;
+use crate::captured_store_fixture::{key, roster};
+use plx_machine::landgate::Gate;
+
+const S: u64 = 1_000_000;
+
+struct Rig {
+    store: LibraryToastStore,
+    gate: Gate,
+    keys: ClientKeys,
+    admin: bool,
+    pass: Vec<ServerId>,
+}
+
+fn sid(raw: u16) -> ServerId {
+    ServerId::from_raw(raw)
+}
+
+fn rig() -> Rig {
+    Rig { store: Default::default(), gate: Gate::default(), keys: owned(&[1]), admin: true, pass: Vec::new() }
+}
+
+/// Servers `raws`, each owned by this account.
+fn owned(raws: &[u16]) -> ClientKeys {
+    let rows: Vec<_> = raws.iter().map(|&r| (r, Some(key(u32::from(r))), "")).collect();
+    roster(&rows, 1, 1)
+}
+
+impl Rig {
+    /// One pump of `us` microseconds.
+    fn pump(&mut self, us: u64) -> bool {
+        let input = ToastInput { keys: &self.keys, admin: self.admin, pass: &self.pass, dt_us: us as u32 };
+        self.store.pump(&self.gate, &input)
+    }
+
+    /// `secs` seconds in one-second pumps.
+    fn wait(&mut self, secs: u64) {
+        for _ in 0..secs {
+            self.pump(S);
+        }
+    }
+
+    fn feed(&mut self, on: u16, library: Vec<LibraryEntry>, activity: Vec<ActivityEntry>) {
+        self.store.feed(vec![NotifyFeed { sid: sid(on), library, activity }]);
+        self.pump(0);
+    }
+
+    fn add(&mut self, id: &str, kind: LibraryKind, title: &str) {
+        self.feed(1, vec![entry(id, kind, LibraryState::Created, title)], vec![]);
+    }
+
+    /// The ids of the one lookup the store emitted, answered with one row per id.
+    fn lookup(&mut self) -> Option<Vec<String>> {
+        let mut jobs = self.store.take_jobs();
+        assert!(jobs.len() <= 1, "one lookup at a time");
+        let StoreJob::LibraryToast(job, port) = jobs.pop()? else { panic!("not a toast lookup") };
+        let rows = job.req.ids().iter().map(|id| PmsMovie { rk: id.clone(), title: format!("Title {id}"), ..Default::default() }).collect();
+        port.done(job.addr, LibraryToastAnswer(rows));
+        Some(job.req.ids().to_vec())
+    }
+}
+
+fn entry(id: &str, kind: LibraryKind, state: LibraryState, title: &str) -> LibraryEntry {
+    LibraryEntry { item_id: id.into(), kind, state, section: Some("5".into()), title: title.into() }
+}
+
+fn job(kind: ActivityKind, phase: ActivityPhase, uuid: &str, subtitle: &str) -> ActivityEntry {
+    ActivityEntry { uuid: uuid.into(), kind, phase, subtitle: subtitle.into(), progress: None }
+}
+
+#[test]
+fn a_finished_episode_is_announced_once_the_feed_has_been_quiet_for_the_cool_down() {
+    let mut r = rig();
+    for _ in 0..3 {
+        r.add("5003", LibraryKind::Episode, "Show A S01 E01");
+    }
+    r.wait(29);
+    assert_eq!(r.lookup(), None, "29 s after the last item is too soon");
+    r.wait(1);
+    assert_eq!(r.lookup(), Some(vec!["5003".into()]), "the three finished frames are one item");
+    assert!(r.pump(0));
+    let toast = r.store.take_toast().expect("the answer lands into a toast");
+    assert_eq!((toast.sid, toast.total, toast.items[0].title.as_str()), (sid(1), 1, "Title 5003"));
+    assert!(r.store.take_toast().is_none());
+}
+
+#[test]
+fn items_added_close_together_are_one_toast() {
+    let mut r = rig();
+    for (i, id) in ["1", "2", "3"].into_iter().enumerate() {
+        r.add(id, LibraryKind::Episode, &format!("Show A S01 E0{i}"));
+        r.wait(10);
+    }
+    r.add("4", LibraryKind::Movie, "Movie A");
+    r.wait(29);
+    assert_eq!(r.lookup(), None, "each new item restarts the quiet");
+    r.wait(1);
+    assert_eq!(r.lookup(), Some(vec!["1".into(), "2".into(), "3".into(), "4".into()]));
+    r.pump(0);
+    assert_eq!(r.store.take_toast().map(|t| t.total), Some(4));
+}
+
+#[test]
+fn a_toast_never_follows_another_within_the_cool_down_even_from_another_server() {
+    let mut r = rig();
+    r.keys = owned(&[1, 2]);
+    r.feed(1, vec![entry("1", LibraryKind::Movie, LibraryState::Created, "Movie A")], vec![]);
+    r.feed(2, vec![entry("2", LibraryKind::Movie, LibraryState::Created, "Movie B")], vec![]);
+    r.wait(30);
+    assert_eq!(r.lookup(), Some(vec!["1".into()]));
+    r.pump(0);
+    assert!(r.store.take_toast().is_some());
+    r.wait(29);
+    assert_eq!(r.lookup(), None, "server 2's batch has been quiet, but a toast was out 29 s ago");
+    r.wait(1);
+    assert_eq!(r.lookup(), Some(vec!["2".into()]));
+}
+
+#[test]
+fn only_the_admin_profile_on_an_owned_server_is_announced() {
+    let mut r = rig();
+    r.admin = false;
+    r.add("1", LibraryKind::Movie, "Movie A");
+    r.wait(120);
+    r.admin = true;
+    r.wait(120);
+    assert_eq!(r.lookup(), None, "what the member profile saw is gone, not held");
+
+    r.keys = roster(&[(1, Some(key(1)), "a friend")], 1, 1);
+    r.add("2", LibraryKind::Movie, "Movie B");
+    r.wait(120);
+    assert_eq!(r.lookup(), None, "a share is not ours");
+}
+
+#[test]
+fn a_show_frame_is_not_announced_and_a_movie_is() {
+    let mut r = rig();
+    r.add("1", LibraryKind::Show, "Show A");
+    r.add("2", LibraryKind::Movie, "Movie A");
+    r.wait(30);
+    assert_eq!(r.lookup(), Some(vec!["2".into()]));
+}
+
+#[test]
+fn with_a_pass_an_item_waits_for_its_credits_and_the_intros_batch() {
+    let mut r = rig();
+    r.pass = vec![sid(1)];
+    r.add("1", LibraryKind::Episode, "Show A S01 E01");
+    r.feed(1, vec![], vec![job(ActivityKind::Intros, ActivityPhase::Started, "i", "")]);
+    r.wait(60);
+    assert_eq!(r.lookup(), None, "nothing has been detected");
+    r.feed(1, vec![], vec![job(ActivityKind::Credits, ActivityPhase::Ended, "c", "Show A S01 E01")]);
+    for _ in 0..1000 {
+        r.feed(1, vec![], vec![job(ActivityKind::Intros, ActivityPhase::Updated, "i", "Season 1")]);
+    }
+    assert_eq!(r.lookup(), None, "the credits are done, the intros batch is not, and its updates change nothing");
+    r.feed(1, vec![], vec![job(ActivityKind::Intros, ActivityPhase::Ended, "i", "")]);
+    assert_eq!(r.lookup(), Some(vec!["1".into()]));
+}
+
+#[test]
+fn with_a_pass_credits_that_ended_before_the_item_finished_still_count() {
+    let mut r = rig();
+    r.pass = vec![sid(1)];
+    r.feed(1, vec![], vec![job(ActivityKind::Credits, ActivityPhase::Ended, "c", "Movie A")]);
+    r.add("1", LibraryKind::Movie, "Movie A");
+    r.wait(30);
+    assert_eq!(r.lookup(), Some(vec!["1".into()]));
+}
+
+#[test]
+fn with_a_pass_an_item_is_announced_after_five_minutes_without_detection() {
+    let mut r = rig();
+    r.pass = vec![sid(1)];
+    r.add("1", LibraryKind::Episode, "Show A S01 E01");
+    r.wait(299);
+    assert_eq!(r.lookup(), None);
+    r.wait(1);
+    assert_eq!(r.lookup(), Some(vec!["1".into()]));
+}
+
+#[test]
+fn without_a_pass_the_finished_frame_is_enough_whatever_detection_is_doing() {
+    let mut r = rig();
+    r.add("1", LibraryKind::Episode, "Show A S01 E01");
+    r.feed(1, vec![], vec![job(ActivityKind::Intros, ActivityPhase::Started, "i", "")]);
+    r.wait(30);
+    assert_eq!(r.lookup(), Some(vec!["1".into()]));
+}
+
+#[test]
+fn a_file_the_server_deleted_and_created_again_is_not_new() {
+    let mut r = rig();
+    r.feed(1, vec![entry("5003", LibraryKind::Episode, LibraryState::Deleted, "Show A S01 E01")], vec![]);
+    r.wait(3);
+    for _ in 0..3 {
+        r.add("5010", LibraryKind::Episode, "Show A S01 E01");
+    }
+    r.wait(120);
+    assert_eq!(r.lookup(), None, "the same title under a new id within seconds of its delete");
+
+    r.wait(120);
+    r.add("5011", LibraryKind::Episode, "Show A S01 E01");
+    r.wait(30);
+    assert_eq!(r.lookup(), Some(vec!["5011".into()]), "long after the delete it is new");
+}
+
+#[test]
+fn an_item_deleted_before_its_toast_is_not_announced() {
+    let mut r = rig();
+    r.add("1", LibraryKind::Movie, "Movie A");
+    r.feed(1, vec![entry("1", LibraryKind::Movie, LibraryState::Deleted, "Movie A")], vec![]);
+    r.wait(60);
+    assert_eq!(r.lookup(), None);
+}
+
+#[test]
+fn a_refused_lookup_drops_its_toast_and_the_next_batch_is_asked_for() {
+    let mut r = rig();
+    r.add("1", LibraryKind::Movie, "Movie A");
+    r.wait(30);
+    let mut jobs = r.store.take_jobs();
+    let StoreJob::LibraryToast(job, port) = jobs.pop().unwrap() else { panic!("not a toast lookup") };
+    port.refused(job.addr);
+    assert!(!r.pump(0));
+    assert!(r.store.take_toast().is_none());
+    r.add("2", LibraryKind::Movie, "Movie B");
+    r.wait(60);
+    assert_eq!(r.lookup(), Some(vec!["2".into()]));
+}
+
+#[test]
+fn a_batch_past_the_cap_is_counted_and_only_the_first_items_are_looked_up() {
+    let mut r = rig();
+    let many: Vec<_> = (0..MAX_PENDING + 10)
+        .map(|i| entry(&i.to_string(), LibraryKind::Episode, LibraryState::Created, &format!("Show A S01 E{i}")))
+        .collect();
+    r.feed(1, many, vec![]);
+    r.wait(30);
+    let ids = r.lookup().expect("a lookup");
+    assert_eq!(ids.len(), LOOKUP);
+    r.pump(0);
+    assert_eq!(r.store.take_toast().map(|t| t.total), Some(MAX_PENDING + 10));
+}
+
+#[test]
+fn a_lookup_that_answers_nothing_shows_no_toast() {
+    let mut r = rig();
+    r.add("1", LibraryKind::Movie, "Movie A");
+    r.wait(30);
+    let StoreJob::LibraryToast(job, port) = r.store.take_jobs().pop().unwrap() else { panic!("not a toast lookup") };
+    port.done(job.addr, LibraryToastAnswer(Vec::new()));
+    assert!(!r.pump(0));
+    assert!(r.store.take_toast().is_none());
+}
+
+#[test]
+fn a_reset_forgets_what_was_waiting_and_ignores_the_answer_still_out() {
+    let mut r = rig();
+    r.add("1", LibraryKind::Movie, "Movie A");
+    r.wait(30);
+    let StoreJob::LibraryToast(job, port) = r.store.take_jobs().pop().unwrap() else { panic!("not a toast lookup") };
+    r.store.reset();
+    port.done(job.addr, LibraryToastAnswer(vec![PmsMovie::default()]));
+    r.wait(60);
+    assert!(r.store.take_toast().is_none());
+    assert!(!r.store.has_jobs());
+}

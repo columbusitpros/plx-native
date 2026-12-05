@@ -75,6 +75,7 @@ use plx_data::stores::catalog::{finish_catalog_job, CatalogPort, CatalogReq};
 use plx_data::stores::viewreconcile::{finish_reconcile_job, ReconcilePort, ReconcileReq};
 use plx_data::pms::{launch_hubs_job, HubRequest, HubsPort};
 use plx_data::stores::{Admission, StoreJob};
+use plx_data::stores::library_toast::{finish_library_toast_job, LibraryToastPort, LibraryToastReq};
 use plx_data::stores::notify_job::{finish_notify_stream_job, NotifyStreamReq, NotifyStreamPort, NotifyTerminal};
 use plx_data::search::recents::{finish_save_recents_job, SaveRecentsPort, SaveRecentsReq};
 use plx_data::browse::preferences_job::{finish_browse_preferences_job, BrowsePreferencesReq, BrowsePreferencesPort};
@@ -405,6 +406,7 @@ impl StoreRunner {
             StoreJob::MetaRelated(job, port) => self.start_meta_related(job, port),
             StoreJob::MetaAltSources(job, port) => self.start_alt_sources(job, port),
             StoreJob::NotifyStream(job, port) => self.start_notify_stream(job, port),
+            StoreJob::LibraryToast(job, port) => self.start_library_toast(job, port),
         }
     }
 
@@ -462,7 +464,8 @@ impl StoreRunner {
                 | StoreJob::MetaEpisodes(..)
                 | StoreJob::MetaRelated(..)
                 | StoreJob::MetaAltSources(..)
-                | StoreJob::NotifyStream(..)) => self.start(other),
+                | StoreJob::NotifyStream(..)
+                | StoreJob::LibraryToast(..)) => self.start(other),
         }
     }
 
@@ -567,6 +570,7 @@ impl StoreRunner {
                     | StoreJob::MetaRelated(..)
                     | StoreJob::MetaAltSources(..)
                     | StoreJob::NotifyStream(..)
+                    | StoreJob::LibraryToast(..)
                 ) => held.push(kept),
             }
         }
@@ -781,6 +785,35 @@ fn start_watchlist_stream(&mut self, job: StoreJob) {
             #[cfg(test)]
             Self::Held { parked: held, .. } => {
                 held.push(StoreJob::SubtitleSearch(job, port));
+                true
+            }
+        }
+    }
+
+    /// A toast's lookup is not on the tape, so nothing is admitted or recorded: the launch is the
+    /// whole decision. A launch that did not happen (the registry no longer holds the client the
+    /// step decided on, or the thread ceiling) is refused, which drops the toast.
+    fn start_library_toast(&mut self, job: Job<LibraryToastReq>, port: LibraryToastPort) {
+        let addr = job.addr;
+        let refusal = port.clone();
+        if !self.launch_library_toast(job, port) {
+            refusal.refused(addr);
+        }
+    }
+
+    fn launch_library_toast(&mut self, job: Job<LibraryToastReq>, port: LibraryToastPort) -> bool {
+        let (sid, key) = job.req.server();
+        let Some(client) = resolve(sid, key) else { return false };
+        match self {
+            Self::Live => {
+                let Job { addr, req } = job;
+                plx_base::task::spawn_small("library-toast", move || {
+                    finish_library_toast_job(&port, addr, client, req);
+                })
+            }
+            #[cfg(test)]
+            Self::Held { parked: held, .. } => {
+                held.push(StoreJob::LibraryToast(job, port));
                 true
             }
         }
@@ -1470,6 +1503,13 @@ fn start_watchlist_stream(&mut self, job: StoreJob) {
                 }
                 StoreJob::MetaAltSources(job, port) => {
                     finish_alt_sources_job(&port, job.addr, plx_plex::plex::client_for, job.req);
+                }
+                StoreJob::LibraryToast(job, port) => {
+                    let (sid, key) = job.req.server();
+                    match resolve(sid, key) {
+                        Some(client) => finish_library_toast_job(&port, job.addr, client, job.req),
+                        None => port.refused(job.addr),
+                    }
                 }
                 StoreJob::NotifyStream(job, port) => {
                     Self::release_notify_stream_with(job, port, |req| transport.resolve(req),

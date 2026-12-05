@@ -189,6 +189,11 @@ pub struct LibraryEntry {
     pub state: LibraryState,
     /// The library section's id, when the entry named one. Informational: nothing keys on it.
     pub section: Option<String>,
+    /// The entry's `title` as text, empty when the frame had none. An episode's reads like
+    /// "Show S01 E01", and it is the only join to that episode's credits activity
+    /// ([`ActivityEntry::subtitle`]) and the only way to tell a moved file from a new one: a delete
+    /// and a later create of the same file name the same title under two `itemID`s.
+    pub title: String,
 }
 
 /// The server background jobs [`classify`] keeps: the two that run on an episode after its scan.
@@ -323,7 +328,11 @@ fn library_entry(entry: &serde_json::Value) -> Option<LibraryEntry> {
         STATE_DELETED => LibraryState::Deleted,
         _ => return None,
     };
-    Some(LibraryEntry { item_id, kind, state, section: text(&entry["sectionID"]) })
+    Some(LibraryEntry {
+        item_id, kind, state,
+        section: text(&entry["sectionID"]),
+        title: text(&entry["title"]).unwrap_or_default(),
+    })
 }
 
 /// State 5 opens a sequence too, flagged by a `metadataState` ("processing") or, for analysis, a
@@ -658,8 +667,8 @@ mod tests {
         }
     }
 
-    fn entry(id: &str, kind: LibraryKind, state: LibraryState, section: Option<&str>) -> LibraryEntry {
-        LibraryEntry { item_id: id.into(), kind, state, section: section.map(str::to_owned) }
+    fn entry(id: &str, kind: LibraryKind, state: LibraryState, section: Option<&str>, title: &str) -> LibraryEntry {
+        LibraryEntry { item_id: id.into(), kind, state, section: section.map(str::to_owned), title: title.into() }
     }
 
     /// The entries a whole sequence of captured frames yields, in order.
@@ -681,7 +690,7 @@ mod tests {
         assert_eq!(timeline(fixtures::MOVIE_ADD[1]), Notification::Ignored);
         assert_eq!(
             library_of(fixtures::MOVIE_ADD[2]),
-            [entry("1001", LibraryKind::Movie, LibraryState::Created, Some("1"))]
+            [entry("1001", LibraryKind::Movie, LibraryState::Created, Some("1"), "Movie A")]
         );
         assert_eq!(kept(&fixtures::MOVIE_ADD).len(), 1);
     }
@@ -690,7 +699,7 @@ mod tests {
     fn a_captured_show_add_yields_one_created_entry() {
         assert_eq!(
             kept(&fixtures::SHOW_ADD),
-            [entry("2001", LibraryKind::Show, LibraryState::Created, Some("2"))]
+            [entry("2001", LibraryKind::Show, LibraryState::Created, Some("2"), "Show A")]
         );
     }
 
@@ -699,10 +708,10 @@ mod tests {
         assert_eq!(
             kept(&fixtures::SEASON_AND_EPISODES),
             [
-                entry("3002", LibraryKind::Episode, LibraryState::Created, Some("3")),
-                entry("3003", LibraryKind::Episode, LibraryState::Created, Some("3")),
-                entry("3004", LibraryKind::Episode, LibraryState::Created, Some("3")),
-                entry("3005", LibraryKind::Episode, LibraryState::Created, Some("3")),
+                entry("3002", LibraryKind::Episode, LibraryState::Created, Some("3"), "Episode A"),
+                entry("3003", LibraryKind::Episode, LibraryState::Created, Some("3"), "Episode B"),
+                entry("3004", LibraryKind::Episode, LibraryState::Created, Some("3"), "Episode C"),
+                entry("3005", LibraryKind::Episode, LibraryState::Created, Some("3"), "Episode D"),
             ],
             "type 3 is dropped; each episode's finished frame is kept"
         );
@@ -716,7 +725,7 @@ mod tests {
 
     #[test]
     fn a_captured_episode_add_yields_a_created_entry_on_each_bare_state_5_frame_only() {
-        let created = entry("5003", LibraryKind::Episode, LibraryState::Created, Some("5"));
+        let created = entry("5003", LibraryKind::Episode, LibraryState::Created, Some("5"), "Show A S01 E01");
         let finished: Vec<usize> = fixtures::EPISODE_ADD
             .iter()
             .enumerate()
@@ -731,11 +740,11 @@ mod tests {
     fn captured_episode_season_and_show_deletes_are_read_at_state_9() {
         assert_eq!(
             library_of(fixtures::EPISODE_DELETED),
-            [entry("5003", LibraryKind::Episode, LibraryState::Deleted, Some("5"))]
+            [entry("5003", LibraryKind::Episode, LibraryState::Deleted, Some("5"), "Show A S01 E01")]
         );
         assert_eq!(
             library_of(fixtures::SHOW_DELETED),
-            [entry("5001", LibraryKind::Show, LibraryState::Deleted, Some("5"))]
+            [entry("5001", LibraryKind::Show, LibraryState::Deleted, Some("5"), "Show A (2026)")]
         );
         assert_eq!(timeline(fixtures::SEASON_DELETED), Notification::Ignored, "type 3 is dropped");
     }
@@ -833,7 +842,7 @@ mod tests {
         // No delete was ever captured; this pins the community-documented value, not a recording.
         assert_eq!(
             library_of(fixtures::MOVIE_DELETED),
-            [entry("1002", LibraryKind::Movie, LibraryState::Deleted, Some("1"))]
+            [entry("1002", LibraryKind::Movie, LibraryState::Deleted, Some("1"), "Movie B")]
         );
     }
 
@@ -843,8 +852,8 @@ mod tests {
         assert_eq!(
             n,
             Notification::Library(vec![
-                entry("1003", LibraryKind::Movie, LibraryState::Created, Some("1")),
-                entry("2003", LibraryKind::Show, LibraryState::Created, Some("2")),
+                entry("1003", LibraryKind::Movie, LibraryState::Created, Some("1"), ""),
+                entry("2003", LibraryKind::Show, LibraryState::Created, Some("2"), ""),
             ])
         );
     }

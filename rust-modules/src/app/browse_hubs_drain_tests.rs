@@ -171,7 +171,8 @@ fn the_notify_pump_starts_the_read_a_library_change_asked_for() {
             .filter(|c| plx_plex::plex::ClientKey::of(c) == req.key),
         run: |port, addr, _, _| {
             port.post(addr, Notification::Library(vec![LibraryEntry {
-                item_id: "a".into(), kind: LibraryKind::Movie, state: LibraryState::Created, section: None }]));
+                item_id: "a".into(), kind: LibraryKind::Movie, state: LibraryState::Created, section: None,
+                title: String::new() }]));
             true
         },
     });

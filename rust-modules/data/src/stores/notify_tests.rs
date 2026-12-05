@@ -565,6 +565,7 @@ fn library_changes_are_output_per_server_beside_the_plays() {
         kind: LibraryKind::Show,
         state,
         section: None,
+        title: String::new(),
     };
     link.push(Notification::Library(vec![entry("7", LibraryState::Created)]));
     link.push(Notification::Library(vec![entry("8", LibraryState::Deleted)]));
@@ -577,21 +578,24 @@ fn library_changes_are_output_per_server_beside_the_plays() {
 }
 
 #[test]
-fn an_episode_entry_and_an_activity_are_not_output() {
+fn an_episode_entry_and_an_activity_reach_the_toast_feed_and_not_the_refreshes() {
     use plx_plex::plex::notify::{ActivityEntry, ActivityKind, ActivityPhase, LibraryEntry, LibraryKind, LibraryState};
     let mut r = rig();
     r.pump_n(1);
     let link = r.fake.link(0);
-    let episode = LibraryEntry { item_id: "9".into(), kind: LibraryKind::Episode, state: LibraryState::Created, section: None };
-    link.push(Notification::Library(vec![episode]));
-    link.push(Notification::Activity(vec![ActivityEntry {
+    let episode = LibraryEntry { item_id: "9".into(), kind: LibraryKind::Episode, state: LibraryState::Created, section: None, title: "Show A S01 E01".into() };
+    let credits = ActivityEntry {
         uuid: "u".into(),
         kind: ActivityKind::Credits,
         phase: ActivityPhase::Started,
         subtitle: String::new(),
         progress: None,
-    }]));
-    assert_eq!(r.pump(), NotifyOut::default(), "a scan of episodes must not owe the lists a refresh");
+    };
+    link.push(Notification::Library(vec![episode.clone()]));
+    link.push(Notification::Activity(vec![credits.clone()]));
+    let out = r.pump();
+    assert_eq!(out.library, [], "a scan of episodes must not owe the lists a refresh");
+    assert_eq!(out.feed, [NotifyFeed { sid: r.sid, library: vec![episode], activity: vec![credits] }]);
 }
 
 #[test]

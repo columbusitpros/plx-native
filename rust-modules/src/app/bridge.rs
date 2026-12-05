@@ -2636,6 +2636,7 @@ fn start_jobs(&mut self, jobs: Vec<plx_data::stores::StoreJob>) -> usize {
             self.stores.notify_finish_turn(&mut pass, turn, &input);
         }
         let mut out = self.stores.notify_end(pass);
+        self.stores.library_toast.feed(std::mem::take(&mut out.feed));
         // A successful local delete owes the same per-server refresh as a server event, without the feed's quiet wait.
         // This also works when that server's event stream is unavailable.
         for target in self.retained.deleted_media.drain(..) {
@@ -2645,7 +2646,7 @@ fn start_jobs(&mut self, jobs: Vec<plx_data::stores::StoreJob>) -> usize {
             out.library.push(plx_data::stores::notify::NotifyLibrary { sid: target.sid, entries: vec![LibraryEntry {
                 item_id: if target.kind >= 2 && !target.show_rk.is_empty() { target.show_rk } else { target.rk },
                 kind: if target.kind == 0 { LibraryKind::Movie } else { LibraryKind::Show },
-                state: LibraryState::Deleted, section: None,
+                state: LibraryState::Deleted, section: None, title: String::new(),
             }] });
         }
         self.stores.watchlist.observe_snapshot(self.store_runner.watchlist_snapshot(&self.retained.client_keys, &mut self.retained.watchlist_capture));
@@ -2663,6 +2664,24 @@ fn start_jobs(&mut self, jobs: Vec<plx_data::stores::StoreJob>) -> usize {
             plx_base::eventlog::log(&format!("notify: sid={} resync epoch={epoch}", sid.raw()));
         }
         (!out.resynced.is_empty(), std::mem::take(&mut spent.endpoints))
+    }
+
+    /// One frame of the library toast (`stores::library_toast`): the profile, the servers' Plex Pass
+    /// and the keys are read here and handed to the step as values, and the lookup it emitted is
+    /// started in this call. `dt_us` is the frame's time. `true` when a toast became ready for
+    /// [`Stores::library_toast`]'s `take_toast`.
+    pub(crate) fn library_toast_pump(&mut self, dt_us: u32) -> bool {
+        super::adapters::stores::refill_client_keys(&mut self.retained.client_keys);
+        let keys = &self.retained.client_keys;
+        let pass: Vec<plx_plex::plex::ServerId> = keys.slots()
+            .filter(|sid| plx_plex::plex::serverinfo::subscription_of(*sid) == plx_plex::plex::serverinfo::Subscription::Yes)
+            .collect();
+        let input = plx_data::stores::library_toast::ToastInput {
+            keys, pass: &pass, dt_us, admin: plx_plex::plex::session::peek().active_profile_is_admin(),
+        };
+        let ready = self.stores.library_toast_pump(&input);
+        self.start_store_jobs_of(StoreId::Notify);
+        ready
     }
 
     /// WILL background: the feed's connections are cancelled now and stay closed until resume.
